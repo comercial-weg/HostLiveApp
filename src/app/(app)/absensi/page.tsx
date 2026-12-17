@@ -1,7 +1,8 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
-import { can } from "@/lib/rbac";
+import { can, isManagerial } from "@/lib/rbac";
 import { loadLookups, scopeByBrand, sessionMinutes } from "@/lib/domain/common";
 import { isActiveAssignment } from "@/lib/domain/schedule";
 import { addDays, fmtDate, fmtRange, fmtTime, mondayOf, todayWib } from "@/lib/time";
@@ -16,6 +17,8 @@ const STATUS_FILTER = ["semua", "perlu_cek", "valid", "terlambat", "pulang_awal"
 
 export default async function AbsensiPage({ searchParams }: { searchParams: Promise<{ tanggal?: string; brand?: string; status?: string }> }) {
   const u = await requireUser("absensi");
+  // Host/OP hanya mengisi absen miliknya sendiri (halaman /sesi), bukan galeri semua orang.
+  if (!isManagerial(u)) redirect("/sesi");
   const sp = await searchParams;
   const tanggal = sp.tanggal || todayWib();
   const filter = sp.status || "semua";

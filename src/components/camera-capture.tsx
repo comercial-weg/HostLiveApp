@@ -50,6 +50,7 @@ export function CameraCapture({
   const [photo, setPhoto] = useState<string | null>(null);
   const [token, setToken] = useState<CaptureToken | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [needReason, setNeedReason] = useState<{ jarak: number; radius: number } | null>(null);
   const [alasan, setAlasan] = useState("");
@@ -159,7 +160,7 @@ export function CameraCapture({
         <button onClick={onClose} className="rounded-lg px-3 py-1 text-sm ring-1 ring-white/40">Tutup</button>
       </div>
       <div className="relative flex-1 overflow-hidden">
-        <video ref={videoRef} playsInline muted className={cx("h-full w-full object-contain", photo && "hidden")} />
+        <video ref={videoRef} playsInline muted onPlaying={() => setReady(true)} className={cx("h-full w-full object-contain", photo && "hidden")} />
         {photo && <img src={photo} alt="Foto absen" className="h-full w-full object-contain" />}
         <canvas ref={canvasRef} className="hidden" />
       </div>
@@ -176,8 +177,8 @@ export function CameraCapture({
           </div>
         )}
         {!photo ? (
-          <button onClick={capture} disabled={busy || !!camErr} className={cx(btn.primary, "w-full py-4 text-base")}>
-            {busy ? "Menyiapkan…" : "📸 Ambil foto"}
+          <button onClick={capture} disabled={busy || !!camErr || !ready} className={cx(btn.primary, "w-full py-4 text-base")}>
+            {busy ? "Menyiapkan…" : ready ? "📸 Ambil foto" : "Membuka kamera…"}
           </button>
         ) : (
           <div className="grid grid-cols-2 gap-2">

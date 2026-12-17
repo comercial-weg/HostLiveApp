@@ -1,6 +1,6 @@
 import { currentUser } from "@/lib/auth";
 import { all } from "@/lib/db";
-import { can, canSeeBrand } from "@/lib/rbac";
+import { can, canSeeBrand, isManagerial } from "@/lib/rbac";
 import { loadLookups, sessionNumber } from "@/lib/domain/common";
 import { isActiveAssignment } from "@/lib/domain/schedule";
 import { Pdf, nextDocNumber, pdfResponse } from "@/lib/pdf";
@@ -18,7 +18,8 @@ export async function GET(req: Request) {
   const brandFilter = url.searchParams.get("brand") ?? "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return new Response("Parameter from/to wajib (YYYY-MM-DD)", { status: 400 });
   const self = userId === u.id;
-  if (!self && !can(u, "absensi", "L")) return new Response("Forbidden", { status: 403 });
+  // Host/OP (peran "I" di absensi) hanya boleh mencetak Session Proof miliknya sendiri.
+  if (!self && !(can(u, "absensi", "L") && isManagerial(u))) return new Response("Forbidden", { status: 403 });
 
   const [L, sessions, assignments, logs] = await Promise.all([loadLookups(), all("live_sessions"), all("session_assignments"), all("attendance_logs")]);
   const sMap = new Map(sessions.map((s) => [s.id, s]));

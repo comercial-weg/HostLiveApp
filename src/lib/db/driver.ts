@@ -138,40 +138,51 @@ class SheetsDriver implements Driver {
 
 class LocalDriver implements Driver {
   private dir: string;
-  private mem = new Map<TableName, Cell[][]>();
+  private mem = new Map<TableName, { mtime: number; rows: Cell[][] }>();
   constructor(dir: string) {
     this.dir = path.resolve(dir);
   }
   private file(t: TableName) {
     return path.join(this.dir, `${t}.json`);
   }
+  /** Memuat dari memori, atau dari file jika file diubah proses lain. */
   private async load(t: TableName): Promise<Cell[][]> {
-    if (this.mem.has(t)) return this.mem.get(t)!;
-    let rows: Cell[][] = [];
+    let mtime = 0;
     try {
-      rows = JSON.parse(await fs.readFile(this.file(t), "utf8"));
+      mtime = (await fs.stat(this.file(t))).mtimeMs;
     } catch {
-      rows = [];
+      mtime = 0;
     }
-    this.mem.set(t, rows);
+    const cached = this.mem.get(t);
+    if (cached && cached.mtime === mtime) return cached.rows;
+    let rows: Cell[][] = [];
+    if (mtime) {
+      try {
+        rows = JSON.parse(await fs.readFile(this.file(t), "utf8"));
+      } catch {
+        rows = [];
+      }
+    }
+    this.mem.set(t, { mtime, rows });
     return rows;
   }
-  private async save(t: TableName) {
+  private async save(t: TableName, rows: Cell[][]) {
     await fs.mkdir(this.dir, { recursive: true });
-    await fs.writeFile(this.file(t), JSON.stringify(this.mem.get(t) ?? []));
+    await fs.writeFile(this.file(t), JSON.stringify(rows));
+    const mtime = (await fs.stat(this.file(t))).mtimeMs;
+    this.mem.set(t, { mtime, rows });
   }
   async read(t: TableName) {
     return (await this.load(t)).map((r) => [...r]);
   }
   async append(t: TableName, rows: Cell[][]) {
-    const data = await this.load(t);
-    data.push(...rows.map((r) => [...r]));
-    await this.save(t);
+    const data = [...(await this.load(t)), ...rows.map((r) => [...r])];
+    await this.save(t, data);
   }
   async update(t: TableName, updates: { rowIndex: number; values: Cell[] }[]) {
-    const data = await this.load(t);
+    const data = [...(await this.load(t))];
     for (const u of updates) data[u.rowIndex] = [...u.values];
-    await this.save(t);
+    await this.save(t, data);
   }
   async ensureSchema() {
     await fs.mkdir(this.dir, { recursive: true });

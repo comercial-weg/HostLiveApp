@@ -1,12 +1,14 @@
 "use client";
 
-import { ReactNode, useActionState, useEffect, useRef } from "react";
+import { ReactNode, createContext, startTransition, useActionState, useContext, useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/action";
 import { btn, cx } from "./ui";
 
 type Action = (prev: ActionResult | null, fd: FormData) => Promise<ActionResult>;
+
+const PendingCtx = createContext(false);
 
 /** Form yang memanggil server action dan menampilkan hasil/galat. */
 export function Form({
@@ -22,7 +24,7 @@ export function Form({
   resetOnSuccess?: boolean;
   confirm?: string;
 }) {
-  const [state, formAction] = useActionState(action, null);
+  const [state, formAction, pending] = useActionState(action, null);
   const ref = useRef<HTMLFormElement>(null);
   const router = useRouter();
   useEffect(() => {
@@ -32,13 +34,19 @@ export function Form({
   return (
     <form
       ref={ref}
-      action={formAction}
       className={className}
       onSubmit={(e) => {
-        if (confirm && !window.confirm(confirm)) e.preventDefault();
+        // Kirim manual (bukan lewat prop action) supaya React tidak mengosongkan
+        // isian form saat validasi gagal.
+        e.preventDefault();
+        if (pending) return;
+        if (confirm && !window.confirm(confirm)) return;
+        const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
+        const fd = new FormData(e.currentTarget, submitter);
+        startTransition(() => formAction(fd));
       }}
     >
-      {children}
+      <PendingCtx.Provider value={pending}>{children}</PendingCtx.Provider>
       {state?.error && (
         <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 whitespace-pre-line">{state.error}</div>
       )}
@@ -50,7 +58,8 @@ export function Form({
 }
 
 export function Submit({ children, kind = "primary", className, name, value }: { children: ReactNode; kind?: keyof typeof btn; className?: string; name?: string; value?: string }) {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const pending = useContext(PendingCtx) || status.pending;
   return (
     <button type="submit" name={name} value={value} disabled={pending} className={cx(btn[kind], className)}>
       {pending ? "Memproses…" : children}

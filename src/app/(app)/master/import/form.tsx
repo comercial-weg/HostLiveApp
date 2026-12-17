@@ -1,15 +1,24 @@
 "use client";
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { Submit } from "@/components/form";
 import { Field, Table, Td, input } from "@/components/ui";
 import { importAction, ImportState } from "./actions";
 
 export function ImportForm({ jenis }: { jenis: string }) {
-  const [state, action] = useActionState<ImportState, FormData>(importAction, null);
+  const [state, action, pending] = useActionState<ImportState, FormData>(importAction, null);
   const r = state?.result;
   return (
     <div className="space-y-4">
-      <form action={action} className="space-y-3">
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          // Kirim manual supaya file yang dipilih tidak dikosongkan setelah "Cek dulu".
+          e.preventDefault();
+          if (pending) return;
+          const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+          startTransition(() => action(fd));
+        }}
+      >
         <input type="hidden" name="jenis" value={jenis} />
         <Field label="File Excel (.xlsx)">
           <input type="file" name="file" accept=".xlsx,.xls" required className={input} />
@@ -18,7 +27,7 @@ export function ImportForm({ jenis }: { jenis: string }) {
           <Submit kind="secondary" name="mode" value="cek">Cek dulu (tanpa menyimpan)</Submit>
           <Submit name="mode" value="impor">Impor baris yang valid</Submit>
         </div>
-        <p className="text-xs text-slate-500">Pilih file lagi sebelum menekan tombol kedua; browser mengosongkan pilihan file setelah dikirim.</p>
+        {pending && <p className="text-xs text-slate-500">Memproses…</p>}
       </form>
       {state?.error && <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{state.error}</div>}
       {r && (
