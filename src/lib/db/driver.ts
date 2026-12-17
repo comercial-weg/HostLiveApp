@@ -227,7 +227,8 @@ class LocalDriver implements Driver {
   }
 }
 
-let driver: Driver | null = null;
+const gd = globalThis as unknown as { __hlDriver?: Driver };
+let driver: Driver | null = gd.__hlDriver ?? null;
 
 export function getDriver(): Driver {
   if (driver) return driver;
@@ -245,6 +246,7 @@ export function getDriver(): Driver {
     }
     driver = new LocalDriver(process.env.LOCAL_DATA_DIR ?? ".data");
   }
+  gd.__hlDriver = driver;
   return driver;
 }
 

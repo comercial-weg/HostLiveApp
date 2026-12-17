@@ -17,8 +17,16 @@ export type { Row, TableName } from "./schema";
 const CACHE_TTL_MS = Number(process.env.DB_CACHE_TTL_MS ?? 10_000);
 
 type Cached = { at: number; rows: Row<TableName>[] };
-const cache = new Map<TableName, Cached>();
-const locks = new Map<string, Promise<unknown>>();
+
+// Next.js bisa memuat modul ini lebih dari sekali (bundel server action,
+// halaman, dan route handler). Cache dan kunci disimpan di globalThis supaya
+// semuanya memakai satu salinan yang sama dalam satu proses server.
+const g = globalThis as unknown as {
+  __hlDbCache?: Map<TableName, Cached>;
+  __hlDbLocks?: Map<string, Promise<unknown>>;
+};
+const cache = (g.__hlDbCache ??= new Map<TableName, Cached>());
+const locks = (g.__hlDbLocks ??= new Map<string, Promise<unknown>>());
 
 export function nowIso() {
   return new Date().toISOString();

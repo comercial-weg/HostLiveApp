@@ -1,4 +1,5 @@
 "use server";
+import { redirect } from "next/navigation";
 import { all, insert } from "@/lib/db";
 import { bootstrap, needsSetup } from "@/lib/bootstrap";
 import { hashPassword, login, normalizeWa } from "@/lib/auth";
@@ -27,5 +28,7 @@ export const setupAction = safe(async (_p: ActionResult | null, fd: FormData) =>
   const role = (await all("roles", { fresh: true })).find((r) => r.kode === "super_admin")!;
   await insert("user_roles", { user_id: user.id, role_id: role.id }, null);
   await login(str(fd, "no_wa"), password);
-  return { ok: true, redirect: "/master" };
+  // Redirect langsung dari server action; jangan biarkan halaman /setup
+  // dirender ulang (ia sendiri mengalihkan ke /login setelah setup selesai).
+  redirect("/master");
 });
