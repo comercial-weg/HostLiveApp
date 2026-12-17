@@ -1,0 +1,40 @@
+{
+  "name": "hostliveapp",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint"
+  },
+  "dependencies": {
+    "@googleapis/drive": "^28.0.0",
+    "@googleapis/sheets": "^18.3.0",
+    "bcryptjs": "^3.0.3",
+    "jose": "^6.3.1",
+    "next": "15.5.31",
+    "pdfkit": "^0.21.0",
+    "qrcode": "^1.5.4",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "server-only": "^0.0.1",
+    "xlsx": "^0.18.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3",
+    "@tailwindcss/postcss": "^4",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^20",
+    "@types/pdfkit": "^0.17.7",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "15.5.31",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.16",
+    "typescript": "^5"
+  }
+}

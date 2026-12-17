@@ -1,0 +1,70 @@
+import "server-only";
+import { all, insert, update, Actor } from "./db";
+
+/**
+ * Semua angka bisnis adalah pengaturan (prinsip desain 5). Nilai di sini hanya
+ * usulan PRD sebagai bawaan; Super Admin mengubahnya dari menu Pengaturan.
+ */
+export const DEFAULT_SETTINGS = {
+  toleransi_telat_menit: { nilai: "10", ket: "Check-in setelah jam mulai + toleransi dianggap terlambat" },
+  toleransi_pulang_awal_menit: { nilai: "10", ket: "Check-out sebelum jam selesai − toleransi dianggap pulang awal" },
+  checkin_buka_menit: { nilai: "30", ket: "Tombol check-in aktif sekian menit sebelum sesi" },
+  auto_tutup_checkout_menit: { nilai: "60", ket: "Tidak check-out sampai sekian menit setelah sesi → ditutup otomatis" },
+  radius_default_meter: { nilai: "100", ket: "Radius absen bawaan jika studio tidak punya radius" },
+  jeda_minimal_jam: { nilai: "10", ket: "Jeda minimal antara akhir sesi malam dan sesi berikutnya" },
+  batas_jam_inhouse_mingguan: { nilai: "40", ket: "Batas jam in-house per minggu sebelum lembur" },
+  batas_jam_freelance_mingguan: { nilai: "48", ket: "Batas jam freelance per minggu (bawaan)" },
+  maks_jam_tanpa_jeda: { nilai: "3", ket: "Peringatan jika satu orang memegang lebih dari sekian jam tanpa jeda" },
+  jam_malam_perempuan: { nilai: "23:00-07:00", ket: "Peringatan host perempuan di rentang jam ini" },
+  tracker_batas_menit: { nilai: "30", ket: "Laporan lewat sekian menit setelah sesi ditandai terlambat" },
+  tracker_batas_jam_koordinator: { nilai: "24", ket: "Lewat sekian jam hanya bisa diisi dengan persetujuan Koordinator" },
+  anomali_kali_atas: { nilai: "3", ket: "Nilai di atas N× rata-rata 4 minggu ditandai anomali" },
+  anomali_kali_bawah: { nilai: "0.3333", ket: "Nilai di bawah N× rata-rata 4 minggu ditandai anomali" },
+  screenshot_wajib_brand: { nilai: "[]", ket: "Daftar id brand yang wajib screenshot (JSON array)" },
+  jam_additional: { nilai: "22:00-02:00", ket: "Rentang jam lembur additional" },
+  adjustment_batas_jam_koordinator: { nilai: "4", ket: "Koordinator boleh menyetujui penyesuaian sampai sekian jam" },
+  adjustment_batas_rupiah_koordinator: { nilai: "300000", ket: "Koordinator boleh menyetujui penyesuaian sampai sekian rupiah" },
+  bobot_leaderboard_host: { nilai: '{"gmv_jam":50,"gpm":25,"konversi":10,"kehadiran":15,"qc":0}', ket: "Bobot leaderboard host (%); QC fase 3 dibagi ke tiga indeks" },
+  bobot_leaderboard_op: { nilai: '{"laporan_tepat":25,"lolos_verifikasi":25,"checklist":20,"kehadiran":15,"gmv_jam":15}', ket: "Bobot leaderboard OP (%)" },
+  leaderboard_min_jam_host: { nilai: "10", ket: "Minimal jam live host per bulan untuk masuk leaderboard" },
+  leaderboard_min_sesi_op: { nilai: "10", ket: "Minimal sesi OP per bulan untuk masuk leaderboard" },
+  nama_perusahaan: { nilai: "Heygroup", ket: "Nama perusahaan di kop PDF" },
+  alamat_perusahaan: { nilai: "", ket: "Alamat di kop PDF" },
+  department_pengaju: { nilai: "Online Commercial", ket: "Department di Form Pengajuan Pembayaran" },
+  format_nomor_pembayaran: { nilai: "PAY/{BRAND}/{YYYY}/{MM}/{SEQ}", ket: "Format nomor dokumen pembayaran" },
+  format_nomor_memo: { nilai: "MEMO/{BRAND}/{YYYY}/{MM}/{SEQ}", ket: "Format nomor internal memo" },
+  format_nomor_adjustment: { nilai: "ADJ/{YYYY}/{MM}/{SEQ}", ket: "Format nomor catatan manual" },
+  hari_publikasi_jadwal: { nilai: "0", ket: "Hari publikasi jadwal (0=Minggu, 6=Sabtu)" },
+} as const;
+
+export type SettingKey = keyof typeof DEFAULT_SETTINGS;
+
+export async function getSettings(): Promise<Record<SettingKey, string>> {
+  const rows = await all("app_settings");
+  const out = Object.fromEntries(
+    Object.entries(DEFAULT_SETTINGS).map(([k, v]) => [k, v.nilai]),
+  ) as Record<SettingKey, string>;
+  for (const r of rows) if (r.kunci in out) out[r.kunci as SettingKey] = r.nilai;
+  return out;
+}
+
+export async function settingNum(key: SettingKey): Promise<number> {
+  return Number((await getSettings())[key]);
+}
+
+export async function setSetting(key: SettingKey, nilai: string, actor: Actor) {
+  const rows = await all("app_settings", { fresh: true });
+  const ex = rows.find((r) => r.kunci === key);
+  if (ex) return update("app_settings", ex.id, { nilai }, actor);
+  return insert("app_settings", { kunci: key, nilai, keterangan: DEFAULT_SETTINGS[key].ket }, actor);
+}
+
+/** "22:00-02:00" → [menitMulai, menitSelesai] dari tengah malam. */
+export function parseRange(v: string): [number, number] {
+  const [a, b] = v.split("-");
+  const m = (s: string) => {
+    const [h, mm] = s.trim().split(":").map(Number);
+    return h * 60 + (mm || 0);
+  };
+  return [m(a), m(b)];
+}
