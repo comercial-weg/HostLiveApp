@@ -7,7 +7,7 @@ import { MASTERS } from "@/lib/domain/master";
 import { RoleCode, ROLE_NAMES, can, hasRole } from "@/lib/rbac";
 import { Badge, Card, PageHeader, btn } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
-import { bootstrapAction } from "./actions";
+import { bootstrapAction, initialDataAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -94,6 +94,19 @@ export default async function MasterIndex() {
           </Link>
         ))}
       </div>
+      {admin && (
+        <Card title="Data awal dari dokumen PRD">
+          <p className="mb-3 text-sm text-slate-600">
+            Mengisi data master sesuai dokumen PRD: brand Heylocal, Boonaboo, Heymale; platform TikTok Shop dan Shopee; akun dan peran awal
+            (Manager, Brand Approval, Koordinator, host in-house dan freelance, OP, penandatangan); tarif berlaku (host freelance Rp75.000/jam,
+            OP freelance Rp40.000/jam, lembur Rp30.000 dan Rp55.000/jam, transport Rp50.000/hari); urutan penandatangan Form Pengajuan dan
+            Internal Memo; template slot per brand; dan kampanye Ramadan 2027. Aman diklik ulang: data yang sudah ada dilewati.
+          </p>
+          <Form action={initialDataAction} confirm="Isi data awal sesuai dokumen PRD? Data yang sudah ada tidak diubah.">
+            <Submit>Isi data awal dari dokumen PRD</Submit>
+          </Form>
+        </Card>
+      )}
       {admin && (
         <Card title="Struktur database">
           <p className="mb-3 text-sm text-slate-600">
