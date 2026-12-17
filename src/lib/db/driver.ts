@@ -200,6 +200,12 @@ export function getDriver(): Driver {
     if (!id) throw new Error("GOOGLE_SHEET_ID belum diisi.");
     driver = new SheetsDriver(id);
   } else {
+    if (process.env.VERCEL) {
+      throw new Error(
+        "Database Google Sheets belum terbaca: env GOOGLE_SHEET_ID tidak ada di deployment ini. " +
+          "Isi env di Vercel (centang Production dan Preview), lalu Redeploy.",
+      );
+    }
     driver = new LocalDriver(process.env.LOCAL_DATA_DIR ?? ".data");
   }
   return driver;
