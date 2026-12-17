@@ -181,6 +181,7 @@ export const TABLES = {
     request_id: "s", period_id: "s", user_id: "s", assignment_id: "s", rate_id: "s",
     jenis_jam: "s", jam_atau_hari: "n", tarif: "n", nominal: "n", adjustment_id: "s",
     keterangan: "s", status_konfirmasi_host: "s", batal: "b",
+    brand_id: "s", tanggal: "s",
   },
   payment_approvals: {
     request_id: "s", urutan: "n", signatory_id: "s", user_id: "s", nama_snapshot: "s",

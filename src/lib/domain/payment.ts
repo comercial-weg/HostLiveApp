@@ -1,0 +1,674 @@
+import "server-only";
+import { Actor, RuleError, all, find, findOrThrow, insert, insertMany, nowIso, serialize, update, updateWhere, Row, NewRow } from "../db";
+import { SessionUser, hasRole } from "../rbac";
+import { getSettings, parseRange } from "../settings";
+import { notify, usersWithRole } from "../notify";
+import { formatNomor, loadLookups, workerKind } from "./common";
+import { addDays, fmtDate, mondayOf, todayWib, wibParts } from "../time";
+import { adjustmentBrand, adjustmentDate, hasMoneyEffect, jenisLabel, parseAlasan } from "./adjustment";
+import { decrypt } from "../crypto";
+
+/**
+ * M8 Pembayaran. Semua angka bayar berasal dari payment_items, dan
+ * payment_items hanya dibuat dari penugasan yang lolos syarat (aturan 6)
+ * atau dari catatan manual M9 yang disetujui. Form Pengajuan, Session Proof,
+ * slip, dan rekap per orang membaca tabel yang sama sehingga totalnya selalu sama.
+ *
+ * Catatan kolom: payment_items belum punya kolom brand/tanggal. Brand dan
+ * tanggal item diturunkan lewat `itemMeta` (sesi penugasan → catatan M9 →
+ * kolom opsional brand_id/tanggal jika nanti ditambahkan ke skema).
+ */
+
+export const PERIOD_FLOW = ["terbuka", "dihitung", "menunggu_konfirmasi", "direview", "diajukan", "disetujui", "dibayar", "ditutup"] as const;
+export const RECOMPUTE_OK = new Set(["terbuka", "dihitung", "menunggu_konfirmasi", "direview"]);
+export const LOCKED_REQ = new Set(["diajukan", "disetujui_sebagian", "disetujui", "dibayar"]);
+
+export const JENIS_JAM_LABEL: Record<string, string> = {
+  reguler: "Reguler",
+  lembur_reguler: "Lembur reguler",
+  lembur_additional: "Lembur additional",
+  ramadan: "Ramadan",
+  kampanye: "Kampanye",
+  transport: "Transport",
+  penyesuaian: "Penyesuaian",
+};
+
+export const REQ_JENIS_LABEL: Record<string, string> = {
+  fee_freelance: "Fee freelance",
+  lembur: "Lembur in-house",
+  transport: "Transport kampanye",
+  petty_cash: "Petty cash",
+};
+
+export type Item = Row<"payment_items"> & { brand_id?: string; tanggal?: string };
+
+/** Peran yang boleh membuka menu Pembayaran (OP tanpa peran pengelola selalu ditolak). */
+export const PAYMENT_ROLES = ["super_admin", "manager", "koordinator", "finance", "hr", "signatory", "brand_approval"] as const;
+
+export function canManagePayment(u: SessionUser) {
+  return hasRole(u, "super_admin", "koordinator");
+}
+export function canFinance(u: SessionUser) {
+  return hasRole(u, "super_admin", "finance");
+}
+
+// ── Konteks ────────────────────────────────────────────────────────────────
+
+export async function loadCtx() {
+  const [L, sessions, assignments, logs, reports, rates, campaigns, settings, adjustments] = await Promise.all([
+    loadLookups(),
+    all("live_sessions"),
+    all("session_assignments"),
+    all("attendance_logs"),
+    all("live_reports"),
+    all("rate_cards"),
+    all("campaigns"),
+    getSettings(),
+    all("adjustments"),
+  ]);
+  return {
+    L,
+    sessions,
+    session: new Map(sessions.map((s) => [s.id, s])),
+    assignments,
+    assignment: new Map(assignments.map((a) => [a.id, a])),
+    logs,
+    reportBySession: new Map(reports.map((r) => [r.session_id, r])),
+    rates,
+    campaigns,
+    campaign: new Map(campaigns.map((c) => [c.id, c])),
+    settings,
+    adjustments,
+    adjustment: new Map(adjustments.map((a) => [a.id, a])),
+    additional: parseRange(settings.jam_additional),
+  };
+}
+export type Ctx = Awaited<ReturnType<typeof loadCtx>>;
+
+// ── Syarat bayar (aturan integritas 6) ─────────────────────────────────────
+
+export function eligibilityReasons(a: Row<"session_assignments">, ctx: Ctx): string[] {
+  const reasons: string[] = [];
+  if (!["hadir", "terlambat"].includes(a.status)) reasons.push(`status penugasan ${a.status.replace(/_/g, " ")}`);
+  const pulang = ctx.logs.find((l) => l.assignment_id === a.id && l.jenis === "pulang" && l.aktif && !l.deleted_at);
+  if (!pulang) reasons.push("belum absen pulang");
+  else if (pulang.status === "ditolak") reasons.push("absen pulang ditolak");
+  if (!a.terverifikasi) reasons.push("absensi belum diverifikasi Koordinator");
+  const rep = ctx.reportBySession.get(a.session_id);
+  if (!rep || rep.status !== "diverifikasi") reasons.push(`laporan sesi ${rep ? rep.status.replace(/_/g, " ") : "belum diisi"}`);
+  if (!reasons.length && !a.durasi_bayar_menit) reasons.push("durasi bayar belum dihitung");
+  return reasons;
+}
+
+// ── Mesin tarif ────────────────────────────────────────────────────────────
+
+export function pickRate(
+  ctx: Pick<Ctx, "rates">,
+  q: { peran: string; status_kerja: string; brand_id: string; jenis_jam: string; date: string },
+): Row<"rate_cards"> | undefined {
+  const cands = ctx.rates.filter(
+    (r) =>
+      r.peran === q.peran &&
+      r.status_kerja === q.status_kerja &&
+      r.jenis_jam === q.jenis_jam &&
+      (!r.brand_id || r.brand_id === q.brand_id) &&
+      r.berlaku_mulai <= q.date &&
+      (!r.berlaku_sampai || q.date <= r.berlaku_sampai),
+  );
+  return cands.sort((a, b) => Number(!!b.brand_id) - Number(!!a.brand_id) || b.berlaku_mulai.localeCompare(a.berlaku_mulai))[0];
+}
+
+function inWindow(minuteOfDay: number, [a, b]: [number, number]) {
+  return a <= b ? minuteOfDay >= a && minuteOfDay < b : minuteOfDay >= a || minuteOfDay < b;
+}
+
+/** Menit terjadwal sesi yang jatuh di jendela jam additional vs di luar. */
+export function splitSchedule(s: Pick<Row<"live_sessions">, "mulai_at" | "selesai_at">, win: [number, number]) {
+  const start = new Date(s.mulai_at).getTime();
+  const end = new Date(s.selesai_at).getTime();
+  let additional = 0;
+  let other = 0;
+  for (let t = start; t < end; t += 60_000) {
+    const p = wibParts(new Date(t));
+    if (inWindow(p.hour * 60 + p.minute, win)) additional++;
+    else other++;
+  }
+  return { additional, other, total: additional + other };
+}
+
+export type Line = { jenis_jam: string; menit: number; rate?: Row<"rate_cards">; missing?: string };
+
+/**
+ * Baris tarif untuk satu penugasan. Menit dibayar dibagi proporsional ke
+ * segmen jam (reguler/kampanye/ramadan vs additional).
+ * Freelance: menit additional memakai tarif lembur_additional freelance jika ada.
+ * In-house: hanya menghasilkan baris lembur_additional; menit reguler dihitung
+ * untuk lembur mingguan.
+ */
+export function linesForAssignment(a: Row<"session_assignments">, ctx: Ctx): { lines: Line[]; regularMinutes: number; brand_id: string; date: string; kind: ReturnType<typeof workerKind> } {
+  const s = ctx.session.get(a.session_id)!;
+  const kind = workerKind(a.user_id, ctx.L, a.peran);
+  const seg = splitSchedule(s, ctx.additional);
+  const paid = Math.min(a.durasi_bayar_menit ?? 0, seg.total);
+  const addPaid = seg.total ? Math.round((paid * seg.additional) / seg.total) : 0;
+  const basePaid = paid - addPaid;
+  const q = { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: s.brand_id, date: s.tanggal };
+  const lines: Line[] = [];
+  const rate = (jenis_jam: string) => pickRate(ctx, { ...q, jenis_jam });
+
+  if (kind.status_kerja === "inhouse") {
+    if (addPaid > 0) {
+      const r = rate("lembur_additional");
+      lines.push({ jenis_jam: "lembur_additional", menit: addPaid, rate: r, missing: r ? undefined : "tarif lembur additional in-house" });
+    }
+    return { lines, regularMinutes: basePaid, brand_id: s.brand_id, date: s.tanggal, kind };
+  }
+
+  let baseJenis = "reguler";
+  const camp = s.campaign_id ? ctx.campaign.get(s.campaign_id) : undefined;
+  if (camp) {
+    if (camp.jenis === "ramadan" && rate("ramadan")) baseJenis = "ramadan";
+    else if (rate("kampanye")) baseJenis = "kampanye";
+  }
+  const addRate = rate("lembur_additional");
+  const baseMin = addRate ? basePaid : paid;
+  if (baseMin > 0) {
+    const r = rate(baseJenis);
+    lines.push({ jenis_jam: baseJenis, menit: baseMin, rate: r, missing: r ? undefined : `tarif ${baseJenis} ${kind.jenis} freelance` });
+  }
+  if (addRate && addPaid > 0) lines.push({ jenis_jam: "lembur_additional", menit: addPaid, rate: addRate });
+  return { lines, regularMinutes: 0, brand_id: s.brand_id, date: s.tanggal, kind };
+}
+
+const jam = (menit: number) => Math.round((menit / 60) * 100) / 100;
+
+// ── Meta item ──────────────────────────────────────────────────────────────
+
+export function itemMeta(item: Item, ctx: Ctx, period?: Row<"payment_periods">): { brand_id: string; tanggal: string } {
+  if (item.brand_id || item.tanggal) {
+    return { brand_id: item.brand_id ?? "", tanggal: item.tanggal ?? period?.tgl_mulai ?? "" };
+  }
+  const asg = item.assignment_id ? ctx.assignment.get(item.assignment_id) : undefined;
+  const s = asg ? ctx.session.get(asg.session_id) : undefined;
+  if (s) return { brand_id: s.brand_id, tanggal: s.tanggal };
+  const adj = item.adjustment_id ? ctx.adjustment.get(item.adjustment_id) : undefined;
+  if (adj) {
+    const { data } = parseAlasan(adj.alasan);
+    const aAsg = adj.assignment_id ? ctx.assignment.get(adj.assignment_id) : undefined;
+    const aS = aAsg ? ctx.session.get(aAsg.session_id) : undefined;
+    return {
+      brand_id: data.brand_id || aS?.brand_id || ctx.L.brandsOf(item.user_id)[0] || "",
+      tanggal: data.tanggal || aS?.tanggal || wibParts(adj.created_at).date,
+    };
+  }
+  // Transport / lembur mingguan: tanggal & brand disimpan di keterangan "⟨brand|tanggal⟩".
+  const m = /⟨([^|⟩]*)\|([^⟩]*)⟩/.exec(item.keterangan);
+  if (m) return { brand_id: m[1], tanggal: m[2] };
+  return { brand_id: ctx.L.brandsOf(item.user_id)[0] ?? "", tanggal: period?.tgl_mulai ?? "" };
+}
+
+export function cleanKeterangan(k: string) {
+  return (k || "").replace(/\s*⟨[^⟩]*⟩/, "");
+}
+
+export function requestJenisOf(item: Item, ctx: Ctx): "fee_freelance" | "lembur" | "transport" {
+  if (item.jenis_jam === "transport") return "transport";
+  return workerKind(item.user_id, ctx.L).status_kerja === "inhouse" ? "lembur" : "fee_freelance";
+}
+
+// ── Periode ────────────────────────────────────────────────────────────────
+
+export async function createPeriod(u: SessionUser, input: { jenis: string; tgl_mulai: string; tgl_selesai?: string }, actor: Actor) {
+  if (!canManagePayment(u)) throw new RuleError("Hanya Koordinator atau Super Admin yang membuat periode");
+  let { tgl_mulai, tgl_selesai } = input;
+  if (input.jenis === "mingguan_freelance") {
+    tgl_mulai = mondayOf(tgl_mulai);
+    tgl_selesai = addDays(tgl_mulai, 6);
+  } else if (input.jenis === "bulanan_lembur") {
+    if (!tgl_selesai) throw new RuleError("Isi tanggal selesai periode lembur");
+  } else throw new RuleError("Jenis periode tidak dikenal");
+  if (tgl_selesai! < tgl_mulai) throw new RuleError("Tanggal selesai sebelum tanggal mulai");
+  const dup = (await all("payment_periods", { fresh: true })).find(
+    (p) => p.jenis === input.jenis && p.tgl_mulai <= tgl_selesai! && tgl_mulai <= p.tgl_selesai,
+  );
+  if (dup) throw new RuleError(`Sudah ada periode ${dup.jenis} ${fmtDate(dup.tgl_mulai)}–${fmtDate(dup.tgl_selesai)} yang beririsan`);
+  return insert(
+    "payment_periods",
+    { jenis: input.jenis, tgl_mulai, tgl_selesai: tgl_selesai!, cutoff_at: new Date(`${addDays(tgl_selesai!, 1)}T12:00:00+07:00`).toISOString(), status: "terbuka" },
+    actor,
+  );
+}
+
+export type PeriodIssue = { assignment_id: string; user_id: string; session_id: string; reasons: string[] };
+
+function periodScope(p: Row<"payment_periods">) {
+  return p.jenis === "bulanan_lembur" ? "inhouse" : "freelance";
+}
+
+/** Penugasan di rentang periode beserta status kelayakan bayar. */
+export function periodAssignments(p: Row<"payment_periods">, ctx: Ctx) {
+  const scope = periodScope(p);
+  return ctx.assignments
+    .filter((a) => {
+      const s = ctx.session.get(a.session_id);
+      if (!s || s.tanggal < p.tgl_mulai || s.tanggal > p.tgl_selesai) return false;
+      if (["batal", "diganti"].includes(a.status)) return false;
+      return workerKind(a.user_id, ctx.L, a.peran).status_kerja === scope;
+    })
+    .map((a) => ({ a, reasons: eligibilityReasons(a, ctx) }));
+}
+
+export async function computePeriod(u: SessionUser, periodId: string, actor: Actor) {
+  if (!canManagePayment(u)) throw new RuleError("Hanya Koordinator atau Super Admin yang menghitung pembayaran");
+  return serialize("payment", async () => {
+    const p = await findOrThrow("payment_periods", periodId);
+    if (!RECOMPUTE_OK.has(p.status)) throw new RuleError(`Periode berstatus ${p.status}; tidak bisa dihitung ulang`);
+    const [items0, requests] = await Promise.all([all("payment_items", { fresh: true }), all("payment_requests", { fresh: true })]);
+    const ctx = await loadCtx();
+    const lockedReq = new Set(requests.filter((r) => LOCKED_REQ.has(r.status)).map((r) => r.id));
+
+    // 1. Item lama periode ini yang belum diajukan → batal (hapus lunak).
+    const stale = items0.filter((i) => i.period_id === p.id && !i.batal && !(i.request_id && lockedReq.has(i.request_id)));
+    if (stale.length) await updateWhere("payment_items", stale.map((i) => i.id), () => ({ batal: true }), actor, "batal (hitung ulang)");
+    const staleIds = new Set(stale.map((i) => i.id));
+    const live = items0.filter((i) => !i.batal && !staleIds.has(i.id)) as Item[];
+
+    // 2. Kunci anti bayar dobel (aturan 1) dari item yang masih berlaku di semua periode.
+    const taken = new Set<string>();
+    for (const i of live) {
+      if (i.assignment_id) taken.add(`a|${i.assignment_id}|${i.jenis_jam}`);
+      if (i.adjustment_id) taken.add(`adj|${i.adjustment_id}`);
+      if (i.jenis_jam === "transport" || i.jenis_jam === "lembur_reguler") {
+        const m = itemMeta(i, ctx, p);
+        taken.add(`${i.jenis_jam}|${i.user_id}|${i.jenis_jam === "transport" ? m.tanggal : mondayOf(m.tanggal)}`);
+      }
+    }
+
+    const scope = periodScope(p);
+    const newItems: (NewRow<"payment_items"> & { brand_id?: string; tanggal?: string })[] = [];
+    const skipped: string[] = [];
+    const missing = new Set<string>();
+    const freelanceConfirm = scope === "freelance" ? "menunggu" : "";
+    const eligible = periodAssignments(p, ctx).filter((x) => !x.reasons.length).map((x) => x.a);
+
+    // 3. Fee per penugasan (freelance) dan lembur additional (in-house).
+    const weekly = new Map<string, { menit: number; brands: Map<string, number>; kind: ReturnType<typeof workerKind> }>();
+    for (const a of eligible) {
+      const { lines, regularMinutes, brand_id, date, kind } = linesForAssignment(a, ctx);
+      for (const ln of lines) {
+        const key = `a|${a.id}|${ln.jenis_jam}`;
+        if (taken.has(key)) {
+          skipped.push(`${ctx.L.userName(a.user_id)} ${fmtDate(date)} (${ln.jenis_jam}) sudah dibayar di periode lain`);
+          continue;
+        }
+        if (!ln.rate) {
+          missing.add(ln.missing ?? ln.jenis_jam);
+          continue;
+        }
+        taken.add(key);
+        const j = jam(ln.menit);
+        newItems.push({
+          period_id: p.id, user_id: a.user_id, assignment_id: a.id, rate_id: ln.rate.id, jenis_jam: ln.jenis_jam,
+          jam_atau_hari: j, tarif: ln.rate.nilai ?? 0, nominal: Math.round(j * (ln.rate.nilai ?? 0)),
+          keterangan: "", status_konfirmasi_host: freelanceConfirm, batal: false, request_id: "", adjustment_id: "",
+          brand_id, tanggal: date,
+        });
+      }
+      if (kind.status_kerja === "inhouse") {
+        const wk = `${a.user_id}|${mondayOf(date)}`;
+        const w = weekly.get(wk) ?? { menit: 0, brands: new Map(), kind };
+        w.menit += regularMinutes;
+        w.brands.set(brand_id, (w.brands.get(brand_id) ?? 0) + regularMinutes);
+        weekly.set(wk, w);
+      }
+    }
+
+    // 4. Lembur reguler in-house: jam di atas batas per minggu.
+    const limit = Number(ctx.settings.batas_jam_inhouse_mingguan) * 60;
+    for (const [wk, w] of weekly) {
+      const over = w.menit - limit;
+      if (over <= 0) continue;
+      const [userId, monday] = wk.split("|");
+      const key = `lembur_reguler|${userId}|${monday}`;
+      if (taken.has(key)) continue;
+      const brand = [...w.brands.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+      const rate = pickRate(ctx, { peran: w.kind.jenis, status_kerja: "inhouse", brand_id: brand, jenis_jam: "lembur_reguler", date: monday });
+      if (!rate) {
+        missing.add(`tarif lembur reguler ${w.kind.jenis} in-house`);
+        continue;
+      }
+      taken.add(key);
+      const j = jam(over);
+      newItems.push({
+        period_id: p.id, user_id: userId, assignment_id: "", rate_id: rate.id, jenis_jam: "lembur_reguler",
+        jam_atau_hari: j, tarif: rate.nilai ?? 0, nominal: Math.round(j * (rate.nilai ?? 0)),
+        keterangan: `Minggu ${fmtDate(monday)}–${fmtDate(addDays(monday, 6))}: ${jam(w.menit)} jam ⟨${brand}|${monday}⟩`,
+        status_konfirmasi_host: "", batal: false, request_id: "", adjustment_id: "", brand_id: brand, tanggal: monday,
+      });
+    }
+
+    // 5. Transport hari kampanye: satu kali per orang per hari.
+    const transportCamps = ctx.campaigns.filter((c) => c.transport_aktif);
+    if (transportCamps.length) {
+      const days = new Map<string, { a: Row<"session_assignments">; date: string; brand: string; start: string }>();
+      for (const a of eligible) {
+        const s = ctx.session.get(a.session_id)!;
+        if (!transportCamps.some((c) => c.tgl_mulai <= s.tanggal && s.tanggal <= c.tgl_selesai)) continue;
+        const k = `${a.user_id}|${s.tanggal}`;
+        const cur = days.get(k);
+        if (!cur || s.mulai_at < cur.start) days.set(k, { a, date: s.tanggal, brand: s.brand_id, start: s.mulai_at });
+      }
+      for (const [k, d] of days) {
+        const [userId] = k.split("|");
+        const key = `transport|${userId}|${d.date}`;
+        if (taken.has(key)) continue;
+        const kind = workerKind(userId, ctx.L, d.a.peran);
+        const rate = pickRate(ctx, { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: d.brand, jenis_jam: "transport", date: d.date });
+        if (!rate) {
+          missing.add(`tarif transport ${kind.jenis} ${kind.status_kerja}`);
+          continue;
+        }
+        taken.add(key);
+        newItems.push({
+          period_id: p.id, user_id: userId, assignment_id: "", rate_id: rate.id, jenis_jam: "transport",
+          jam_atau_hari: 1, tarif: rate.nilai ?? 0, nominal: rate.nilai ?? 0,
+          keterangan: `Transport kampanye ${fmtDate(d.date)} ⟨${d.brand}|${d.date}⟩`,
+          status_konfirmasi_host: freelanceConfirm, batal: false, request_id: "", adjustment_id: "", brand_id: d.brand, tanggal: d.date,
+        });
+      }
+    }
+
+    // 6. Catatan manual M9 yang disetujui.
+    for (const adj of ctx.adjustments) {
+      if (adj.status !== "disetujui" || !hasMoneyEffect(adj)) continue;
+      if (taken.has(`adj|${adj.id}`)) continue;
+      if (workerKind(adj.user_id, ctx.L).status_kerja !== scope) continue;
+      const date = await adjustmentDate(adj);
+      if (adj.period_id ? adj.period_id !== p.id : date < p.tgl_mulai || date > p.tgl_selesai) continue;
+      const brand = await adjustmentBrand(adj, ctx.L);
+      const asg = adj.assignment_id ? ctx.assignment.get(adj.assignment_id) : undefined;
+      const kind = workerKind(adj.user_id, ctx.L, asg?.peran);
+      let tarif = 0;
+      let rateId = "";
+      let nominal = adj.nilai_rupiah ?? 0;
+      const j = adj.nilai_jam ?? 0;
+      if (adj.jenis === "tarif_khusus") {
+        tarif = j ? Math.round(nominal / j) : 0;
+      } else if (j) {
+        const base = kind.status_kerja === "inhouse" ? ["reguler", "lembur_reguler"] : ["reguler"];
+        const rate = base.map((jj) => pickRate(ctx, { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: brand, jenis_jam: jj, date })).find(Boolean);
+        if (!rate) {
+          missing.add(`tarif reguler ${kind.jenis} ${kind.status_kerja} untuk ${adj.nomor}`);
+          continue;
+        }
+        tarif = rate.nilai ?? 0;
+        rateId = rate.id;
+        nominal += Math.round(j * tarif);
+      }
+      taken.add(`adj|${adj.id}`);
+      newItems.push({
+        period_id: p.id, user_id: adj.user_id, assignment_id: "", rate_id: rateId, jenis_jam: "penyesuaian",
+        jam_atau_hari: j, tarif, nominal, adjustment_id: adj.id,
+        keterangan: `${adj.nomor} · ${jenisLabel(adj.jenis)}`,
+        status_konfirmasi_host: "", batal: false, request_id: "", brand_id: brand, tanggal: date,
+      });
+    }
+
+    await insertMany("payment_items", newItems as NewRow<"payment_items">[], actor);
+    if (p.status === "terbuka") await update("payment_periods", p.id, { status: "dihitung" }, actor, "hitung");
+    return { created: newItems.length, cancelled: stale.length, skipped, missing: [...missing] };
+  });
+}
+
+export async function periodItems(periodId: string): Promise<Item[]> {
+  return (await all("payment_items")).filter((i) => i.period_id === periodId && !i.batal) as Item[];
+}
+
+/** Langkah status periode oleh Koordinator. */
+export async function advancePeriod(u: SessionUser, periodId: string, to: "menunggu_konfirmasi" | "direview" | "ditutup", actor: Actor) {
+  const p = await findOrThrow("payment_periods", periodId);
+  if (to === "menunggu_konfirmasi") {
+    if (!canManagePayment(u)) throw new RuleError("Tidak punya hak");
+    if (p.status !== "dihitung") throw new RuleError("Periode harus berstatus dihitung");
+    await update("payment_periods", p.id, { status: to }, actor, "kirim konfirmasi");
+    const items = await periodItems(p.id);
+    const users = [...new Set(items.map((i) => i.user_id))];
+    await notify(users, "fee_dihitung", { periode: `${fmtDate(p.tgl_mulai)}–${fmtDate(p.tgl_selesai)}` }, { link: "/saya/fee" });
+    return;
+  }
+  if (to === "direview") {
+    if (!canManagePayment(u)) throw new RuleError("Tidak punya hak");
+    if (!["dihitung", "menunggu_konfirmasi"].includes(p.status)) throw new RuleError("Periode harus berstatus dihitung atau menunggu konfirmasi");
+    await update("payment_periods", p.id, { status: to }, actor, "review");
+    return;
+  }
+  if (to === "ditutup") {
+    if (!canFinance(u)) throw new RuleError("Hanya Finance atau Super Admin yang menutup periode");
+    if (p.status !== "dibayar") throw new RuleError("Periode harus berstatus dibayar");
+    await update("payment_periods", p.id, { status: to }, actor, "tutup");
+  }
+}
+
+/** Host mengonfirmasi item miliknya. */
+export async function confirmItems(u: SessionUser, itemIds: string[], actor: Actor) {
+  const items = (await all("payment_items", { fresh: true })).filter((i) => itemIds.includes(i.id));
+  if (items.some((i) => i.user_id !== u.id)) throw new RuleError("Hanya bisa mengonfirmasi milik sendiri");
+  await updateWhere("payment_items", items.map((i) => i.id), (cur) => (cur.batal || cur.request_id ? null : { status_konfirmasi_host: "dikonfirmasi" }), actor, "konfirmasi host");
+}
+
+export async function markObjected(itemIds: string[], actor: Actor) {
+  if (itemIds.length) await updateWhere("payment_items", itemIds, (cur) => (cur.request_id ? null : { status_konfirmasi_host: "keberatan" }), actor, "keberatan host");
+}
+
+// ── Pengajuan & approval ───────────────────────────────────────────────────
+
+export async function signatoryChain(jenisDokumen: string, brandId: string) {
+  const rows = (await all("signatories")).filter((s) => s.aktif !== false && s.jenis_dokumen === jenisDokumen);
+  const brandRows = rows.filter((s) => s.brand_id && s.brand_id === brandId);
+  const chain = brandRows.length ? brandRows : rows.filter((s) => !s.brand_id);
+  return chain.sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
+}
+
+/** Pengajuan terbaru per (brand, jenis) dalam periode; revisi lama yang ditolak tidak dihitung. */
+export function latestRequests(requests: Row<"payment_requests">[], periodId: string) {
+  const map = new Map<string, Row<"payment_requests">>();
+  for (const r of requests.filter((x) => x.period_id === periodId)) {
+    const k = `${r.brand_id}|${r.jenis}`;
+    const cur = map.get(k);
+    if (!cur || (r.revisi ?? 0) > (cur.revisi ?? 0)) map.set(k, r);
+  }
+  return [...map.values()];
+}
+
+export async function submitPeriod(u: SessionUser, periodId: string, actor: Actor) {
+  if (!canManagePayment(u)) throw new RuleError("Hanya Koordinator atau Super Admin yang mengajukan pembayaran");
+  return serialize("payment", async () => {
+    const p = await findOrThrow("payment_periods", periodId);
+    if (!["dihitung", "menunggu_konfirmasi", "direview"].includes(p.status)) throw new RuleError(`Periode berstatus ${p.status}; tidak bisa diajukan`);
+    const [itemsAll, requests, settings] = await Promise.all([all("payment_items", { fresh: true }), all("payment_requests", { fresh: true }), getSettings()]);
+    const ctx = await loadCtx();
+    const reqById = new Map(requests.map((r) => [r.id, r]));
+    const items = (itemsAll as Item[]).filter(
+      (i) => i.period_id === p.id && !i.batal && (!i.request_id || !LOCKED_REQ.has(reqById.get(i.request_id)?.status ?? "")),
+    );
+    if (!items.length) throw new RuleError("Tidak ada item untuk diajukan");
+    const pendingObjection = items.filter((i) => i.status_konfirmasi_host === "keberatan");
+    if (pendingObjection.length) {
+      const open = ctx.adjustments.filter((a) => a.jenis === "keberatan" && a.status === "diajukan" && pendingObjection.some((i) => i.user_id === a.user_id));
+      if (open.length) throw new RuleError(`Masih ada ${open.length} keberatan host yang belum diputuskan (${open.map((a) => a.nomor).join(", ")})`);
+    }
+    const groups = new Map<string, Item[]>();
+    for (const i of items) {
+      const k = `${itemMeta(i, ctx, p).brand_id}|${requestJenisOf(i, ctx)}`;
+      groups.set(k, [...(groups.get(k) ?? []), i]);
+    }
+    const latest = latestRequests(requests, p.id);
+    const existingNomor = requests.map((r) => r.nomor_dokumen);
+    const created: Row<"payment_requests">[] = [];
+    for (const [k, list] of groups) {
+      const [brandId, jenis] = k.split("|");
+      const chain = await signatoryChain("form_pembayaran", brandId);
+      const approvers = chain.filter((s) => s.peran_ttd !== "diajukan");
+      if (!approvers.length) throw new RuleError(`Penandatangan Form Pembayaran untuk ${ctx.L.brandName(brandId)} belum diatur di Data Master`);
+      const prev = latest.find((r) => r.brand_id === brandId && r.jenis === jenis);
+      if (prev && LOCKED_REQ.has(prev.status)) throw new RuleError(`Pengajuan ${prev.nomor_dokumen} masih berjalan`);
+      const nomor = prev?.nomor_dokumen ?? formatNomor(settings.format_nomor_pembayaran, existingNomor, { brand: ctx.L.brandName(brandId), date: todayWib() });
+      existingNomor.push(nomor);
+      const total = list.reduce((a, i) => a + (i.nominal ?? 0), 0);
+      const req = await insert(
+        "payment_requests",
+        { period_id: p.id, brand_id: brandId, jenis, nomor_dokumen: nomor, revisi: prev ? (prev.revisi ?? 0) + 1 : 0, total, status: "diajukan", diajukan_oleh: u.id, diajukan_at: nowIso(), catatan_tolak: "" },
+        actor,
+      );
+      const submitter = ctx.L.user.get(u.id);
+      const diajukanSig = chain.find((s) => s.peran_ttd === "diajukan");
+      await insertMany(
+        "payment_approvals",
+        [
+          {
+            request_id: req.id, urutan: 0, signatory_id: diajukanSig?.id ?? "", user_id: u.id,
+            nama_snapshot: diajukanSig?.nama || submitter?.nama_lengkap || "", jabatan_snapshot: diajukanSig?.jabatan ?? "",
+            peran_ttd: "diajukan", keputusan: "setuju", catatan: "", waktu: nowIso(),
+          },
+          ...approvers.map((s, idx) => ({
+            request_id: req.id, urutan: idx + 1, signatory_id: s.id, user_id: s.user_id, nama_snapshot: s.nama,
+            jabatan_snapshot: s.jabatan, peran_ttd: s.peran_ttd, keputusan: "", catatan: "", waktu: "",
+          })),
+        ],
+        actor,
+      );
+      await updateWhere("payment_items", list.map((i) => i.id), () => ({ request_id: req.id }), actor, "ajukan");
+      if (approvers[0].user_id) await notify([approvers[0].user_id], "approval_menunggu", { dokumen: `Form Pembayaran ${nomor}` }, { link: `/pembayaran/${p.id}` });
+      created.push(req);
+    }
+    await update("payment_periods", p.id, { status: "diajukan" }, actor, "ajukan");
+    return created;
+  });
+}
+
+export async function approvalsOf(requestId: string) {
+  return (await all("payment_approvals")).filter((a) => a.request_id === requestId).sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
+}
+
+export function nextPending(approvals: Row<"payment_approvals">[]) {
+  return approvals.find((a) => !a.keputusan);
+}
+
+export function canActOn(u: SessionUser, ap: Row<"payment_approvals">) {
+  return ap.user_id === u.id || hasRole(u, "super_admin");
+}
+
+export async function decideRequest(u: SessionUser, requestId: string, keputusan: "setuju" | "tolak", catatan: string, actor: Actor) {
+  return serialize("payment", async () => {
+    const req = await findOrThrow("payment_requests", requestId);
+    if (!["diajukan", "disetujui_sebagian"].includes(req.status)) throw new RuleError(`Pengajuan berstatus ${req.status}`);
+    const aps = (await all("payment_approvals", { fresh: true })).filter((a) => a.request_id === requestId).sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
+    const ap = nextPending(aps);
+    if (!ap) throw new RuleError("Tidak ada persetujuan yang menunggu");
+    if (!canActOn(u, ap)) throw new RuleError("Belum giliran Anda menyetujui pengajuan ini");
+    if (keputusan === "tolak" && !catatan.trim()) throw new RuleError("Isi alasan penolakan");
+    // Aturan 9: salin nama dan jabatan saat menyetujui.
+    const sig = ap.signatory_id ? await find("signatories", ap.signatory_id) : undefined;
+    const actingFor = ap.user_id && ap.user_id !== u.id ? ` (dicatat oleh ${u.nama})` : "";
+    await update(
+      "payment_approvals",
+      ap.id,
+      { keputusan, catatan: catatan.trim() + actingFor, waktu: nowIso(), nama_snapshot: sig?.nama || ap.nama_snapshot, jabatan_snapshot: sig?.jabatan || ap.jabatan_snapshot },
+      actor,
+      keputusan,
+    );
+    const p = await findOrThrow("payment_periods", req.period_id);
+    if (keputusan === "tolak") {
+      await update("payment_requests", req.id, { status: "ditolak", catatan_tolak: catatan.trim() }, actor, "tolak");
+      await update("payment_periods", p.id, { status: "direview" }, actor, "kembali ke review");
+      await notify([req.diajukan_oleh], "approval_menunggu", { dokumen: `Form ${req.nomor_dokumen} DITOLAK: ${catatan.trim()}` }, { link: `/pembayaran/${p.id}` });
+      return;
+    }
+    const remaining = aps.filter((a) => !a.keputusan && a.id !== ap.id);
+    if (remaining.length) {
+      await update("payment_requests", req.id, { status: "disetujui_sebagian" }, actor, "setujui sebagian");
+      if (remaining[0].user_id) await notify([remaining[0].user_id], "approval_menunggu", { dokumen: `Form Pembayaran ${req.nomor_dokumen}` }, { link: `/pembayaran/${p.id}` });
+      return;
+    }
+    await update("payment_requests", req.id, { status: "disetujui" }, actor, "setujui");
+    await notify(await usersWithRole("finance"), "approval_menunggu", { dokumen: `Pembayaran ${req.nomor_dokumen} siap dibayar` }, { link: `/pembayaran/${p.id}` });
+    const latest = latestRequests(await all("payment_requests", { fresh: true }), p.id);
+    if (latest.every((r) => ["disetujui", "dibayar"].includes(r.status))) {
+      await update("payment_periods", p.id, { status: "disetujui" }, actor, "disetujui");
+    }
+  });
+}
+
+export async function markPaid(u: SessionUser, requestId: string, input: { file_url: string; tanggal_bayar: string }, actor: Actor) {
+  if (!canFinance(u)) throw new RuleError("Hanya Finance yang mencatat pembayaran");
+  return serialize("payment", async () => {
+    const req = await findOrThrow("payment_requests", requestId);
+    if (req.status !== "disetujui") throw new RuleError("Pengajuan belum disetujui lengkap");
+    if (!input.file_url) throw new RuleError("Unggah bukti transfer");
+    if (!input.tanggal_bayar) throw new RuleError("Isi tanggal bayar");
+    await insert("payment_proofs", { request_id: req.id, user_id: "", file_url: input.file_url, tanggal_bayar: input.tanggal_bayar, diunggah_oleh: u.id }, actor);
+    await update("payment_requests", req.id, { status: "dibayar" }, actor, "dibayar");
+    const p = await findOrThrow("payment_periods", req.period_id);
+    const items = (await all("payment_items", { fresh: true })).filter((i) => i.request_id === req.id && !i.batal);
+    const perUser = new Map<string, number>();
+    for (const i of items) perUser.set(i.user_id, (perUser.get(i.user_id) ?? 0) + (i.nominal ?? 0));
+    for (const [uid, total] of perUser) {
+      await notify([uid], "fee_dibayar", { periode: `${fmtDate(p.tgl_mulai)}–${fmtDate(p.tgl_selesai)}`, nominal: "Rp" + Math.round(total).toLocaleString("id-ID") }, { link: "/saya/fee" });
+    }
+    const latest = latestRequests(await all("payment_requests", { fresh: true }), p.id);
+    if (latest.every((r) => r.status === "dibayar")) await update("payment_periods", p.id, { status: "dibayar" }, actor, "dibayar");
+  });
+}
+
+// ── Ringkasan untuk PDF & laporan ──────────────────────────────────────────
+
+export type FormRow = {
+  user_id: string;
+  nama: string;
+  brand: string;
+  peran: string;
+  jenis_jam: string;
+  jam: number;
+  tarif: number;
+  nominal: number;
+  notes: string;
+  rekening: string;
+  tglMin: string;
+  tglMax: string;
+};
+
+/** Satu baris per orang per tarif (dan per catatan manual). */
+export function formRows(items: Item[], ctx: Ctx, period?: Row<"payment_periods">): FormRow[] {
+  const map = new Map<string, FormRow>();
+  for (const i of items) {
+    const meta = itemMeta(i, ctx, period);
+    const kind = workerKind(i.user_id, ctx.L, i.assignment_id ? ctx.assignment.get(i.assignment_id)?.peran : undefined);
+    const key = i.adjustment_id ? `${i.user_id}|adj|${i.adjustment_id}` : `${i.user_id}|${i.jenis_jam}|${i.tarif}`;
+    const prof = ctx.L.profile.get(i.user_id);
+    const u = ctx.L.user.get(i.user_id);
+    const cur = map.get(key) ?? {
+      user_id: i.user_id,
+      nama: u?.nama_lengkap ?? "-",
+      brand: ctx.L.brandName(meta.brand_id),
+      peran: kind.jenis.toUpperCase(),
+      jenis_jam: i.jenis_jam,
+      jam: 0,
+      tarif: i.tarif ?? 0,
+      nominal: 0,
+      notes: i.adjustment_id ? cleanKeterangan(i.keterangan) : i.jenis_jam !== "reguler" ? JENIS_JAM_LABEL[i.jenis_jam] ?? i.jenis_jam : "",
+      rekening: prof ? [prof.bank, decrypt(prof.no_rekening), prof.nama_rekening ? `a/n ${prof.nama_rekening}` : ""].filter(Boolean).join(" · ") : "-",
+      tglMin: meta.tanggal,
+      tglMax: meta.tanggal,
+    };
+    cur.jam = Math.round((cur.jam + (i.jam_atau_hari ?? 0)) * 100) / 100;
+    cur.nominal += i.nominal ?? 0;
+    if (meta.tanggal && meta.tanggal < cur.tglMin) cur.tglMin = meta.tanggal;
+    if (meta.tanggal > cur.tglMax) cur.tglMax = meta.tanggal;
+    map.set(key, cur);
+  }
+  return [...map.values()].sort((a, b) => a.nama.localeCompare(b.nama) || a.jenis_jam.localeCompare(b.jenis_jam));
+}
+
+export function sumNominal(items: { nominal: number | null }[]) {
+  return items.reduce((a, i) => a + (i.nominal ?? 0), 0);
+}

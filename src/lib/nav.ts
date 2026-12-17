@@ -50,6 +50,7 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
       group: "Admin",
       items: [
         f("master") && { href: "/master", label: "Data Master", icon: "🗂️" },
+        !f("master") && hasRole(u, "brand_approval") && { href: "/master/products", label: "Produk", icon: "📦" },
         f("audit") && { href: "/audit", label: "Log Audit", icon: "🔍" },
       ],
     },

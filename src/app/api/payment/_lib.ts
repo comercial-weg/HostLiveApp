@@ -1,0 +1,34 @@
+import "server-only";
+import { currentUser } from "@/lib/auth";
+import { SessionUser, canSeeBrand, hasRole, isOpOnly } from "@/lib/rbac";
+import { PAYMENT_ROLES } from "@/lib/domain/payment";
+
+export class HttpError extends Error {
+  constructor(public status: number, msg: string) {
+    super(msg);
+  }
+}
+
+/** Pengguna menu pembayaran (bukan OP), opsional dibatasi brand. */
+export async function paymentUser(brandId?: string): Promise<SessionUser> {
+  const u = await currentUser();
+  if (!u) throw new HttpError(401, "Silakan login");
+  if (isOpOnly(u) || !hasRole(u, ...PAYMENT_ROLES)) throw new HttpError(403, "Tidak punya akses");
+  if (brandId && u.brandIds !== "all" && !canSeeBrand(u, brandId)) throw new HttpError(403, "Bukan brand Anda");
+  return u;
+}
+
+export function handle(fn: () => Promise<Response>) {
+  return fn().catch((e) => {
+    if (e instanceof HttpError) return new Response(e.message, { status: e.status });
+    console.error(e);
+    return new Response(e instanceof Error ? e.message : "Galat", { status: 500 });
+  });
+}
+
+export const PERAN_TTD: Record<string, string> = {
+  diajukan: "Diajukan Oleh",
+  disetujui: "Disetujui Oleh",
+  diketahui: "Diketahui Oleh",
+  dibuat: "Dibuat Oleh",
+};

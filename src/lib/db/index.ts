@@ -157,31 +157,31 @@ function newId(table: TableName) {
   return `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
 }
 
-async function audit(
-  actor: Actor,
-  entitas: TableName,
-  entitas_id: string,
-  aksi: string,
-  before: unknown,
-  after: unknown,
-) {
-  if (entitas === "audit_logs" || entitas === "notifications") return;
-  const row: Partial<Row<"audit_logs">> = {
-    id: newId("audit_logs"),
-    created_at: nowIso(),
-    updated_at: "",
-    created_by: actor?.id ?? "system",
-    aktor_id: actor?.id ?? "system",
-    entitas,
-    entitas_id,
-    aksi,
-    data_sebelum: before ?? null,
-    data_sesudah: after ?? null,
-    waktu: nowIso(),
-    ip: actor?.ip ?? "",
-  };
+type AuditEntry = { entitas: TableName; entitas_id: string; aksi: string; before: unknown; after: unknown };
+
+/** Mencatat banyak perubahan dalam satu kali tulis (hemat kuota Sheets API). */
+async function auditMany(actor: Actor, entries: AuditEntry[]) {
+  const list = entries.filter((e) => e.entitas !== "audit_logs" && e.entitas !== "notifications");
+  if (!list.length) return;
+  const ts = nowIso();
+  const rows = list.map((e) =>
+    toCells("audit_logs", {
+      id: newId("audit_logs"),
+      created_at: ts,
+      updated_at: "",
+      created_by: actor?.id ?? "system",
+      aktor_id: actor?.id ?? "system",
+      entitas: e.entitas,
+      entitas_id: e.entitas_id,
+      aksi: e.aksi,
+      data_sebelum: e.before ?? null,
+      data_sesudah: e.after ?? null,
+      waktu: ts,
+      ip: actor?.ip ?? "",
+    } as Partial<Row<"audit_logs">>),
+  );
   await withLock("audit_logs", async () => {
-    await getDriver().append("audit_logs", [toCells("audit_logs", row)]);
+    await getDriver().append("audit_logs", rows);
     invalidate("audit_logs");
   });
 }
@@ -228,7 +228,7 @@ export async function insertMany<T extends TableName>(
     await getDriver().append(table, rows.map((r) => toCells(table, r)));
     invalidate(table);
   });
-  for (const r of rows) await audit(actor, table, r.id, "buat", null, stripSecret(table, r));
+  await auditMany(actor, rows.map((r) => ({ entitas: table, entitas_id: r.id, aksi: "buat", before: null, after: stripSecret(table, r) })));
   return rows.map((r) => toRow(table, toCells(table, r)));
 }
 
@@ -260,9 +260,10 @@ export async function updateWhere<T extends TableName>(
     await getDriver().update(table, updates);
     invalidate(table);
   });
-  for (const c of changes) {
-    await audit(actor, table, c.after.id, aksi, stripSecret(table, c.before), stripSecret(table, c.after));
-  }
+  await auditMany(
+    actor,
+    changes.map((c) => ({ entitas: table, entitas_id: c.after.id, aksi, before: stripSecret(table, c.before), after: stripSecret(table, c.after) })),
+  );
   return changes.map((c) => c.after);
 }
 

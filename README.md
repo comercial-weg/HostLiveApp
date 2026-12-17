@@ -1,36 +1,89 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Host Live: Sistem Host Live Terintegrasi
 
-## Getting Started
+Web app (PWA, nyaman di HP) untuk mengelola host dan OP live: jadwal, absensi foto, tracker live, dashboard, dan pembayaran. Semuanya bertumpu pada satu sumber, yaitu **sesi live**. Dasarnya adalah dokumen BRD/PRD/ERD *Sistem Host Live Terintegrasi*.
 
-First, run the development server:
+- **Database:** Google Sheets. Satu spreadsheet, satu tab per tabel ERD.
+- **File** (foto absen, screenshot, PDF): Google Drive, di folder Shared Drive.
+- **Aplikasi:** Next.js 15 (App Router, TypeScript, Tailwind). Bisa dideploy ke Vercel.
+
+## Modul
+
+| Modul | Isi | Lokasi |
+|---|---|---|
+| M0 Data master | Brand, platform, studio, akun & peran, profil, produk, template slot, rate card, kampanye, penandatangan, template notifikasi, pengaturan, impor Excel | `/master` |
+| M3 Jadwal | Draf mingguan dari template, penugasan dengan cek aturan, keputusan slot kosong, approval brand, terbit, ketersediaan, izin/libur/tukar shift | `/jadwal`, `/saya/jadwal`, `/ketersediaan`, `/pengajuan` |
+| M4 Absensi | Foto kamera depan + watermark + GPS + waktu server, geofence, telat/pulang awal, absen manual, Session Proof PDF | `/sesi`, `/absensi` |
+| M5 Tracker | Checklist pra-live, input metrik ±12 field, validasi logika, deteksi anomali, alur isi → konfirmasi → verifikasi | `/sesi/[id]/laporan`, `/tracker` |
+| M6 Dashboard | Ringkasan, heatmap jam, corong, produk, per orang, slot kosong, leaderboard berbasis indeks | `/dashboard`, `/leaderboard` |
+| M8 Pembayaran | Mesin tarif, periode, perhitungan dari sesi terverifikasi, approval berurutan, PDF Form Pengajuan / Memo / Slip / Rekap lembur | `/pembayaran`, `/saya/fee` |
+| M9 Catatan manual | Penyesuaian dengan batas persetujuan, catatan balik, berita acara | `/penyesuaian` |
+| M10 Notifikasi | Notifikasi di aplikasi + WhatsApp/email lewat webhook penyedia | `/notifikasi` |
+
+M1 Rekrutmen, M2 Onboarding, dan M7 Knowledge base (fase 2–3) sudah punya tabel di skema, tetapi belum punya layar.
+
+## Menjalankan lokal (tanpa Google)
+
+Tanpa `GOOGLE_SHEET_ID`, aplikasi memakai database lokal di folder `.data/` (file JSON) dengan struktur yang sama.
+
+```bash
+npm install
+```
+
+```bash
+npm run seed:demo
+```
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Buka http://localhost:3000 dan login dengan akun demo, misalnya `admin@demo.local` / `demo1234`. Daftar akun lain dicetak oleh `seed:demo`. Untuk mulai dari kosong tanpa data demo, lewati `seed:demo`; halaman `/setup` akan meminta pembuatan akun Super Admin pertama.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Setup Google Sheets (produksi)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Google Cloud project.** Buka console.cloud.google.com, buat project, lalu aktifkan **Google Sheets API** dan **Google Drive API**.
+2. **Service account.** Buka *IAM & Admin → Service Accounts → Create*. Setelah itu buka *Keys → Add key → JSON* dan simpan file JSON-nya.
+3. **Spreadsheet.** Buat Google Sheet kosong, lalu *Share* ke email service account sebagai **Editor**. ID spreadsheet ada di URL: `docs.google.com/spreadsheets/d/<ID>/edit`.
+4. **Folder file.** Buat folder di **Shared Drive**, karena service account tidak punya kuota penyimpanan sendiri. Tambahkan email service account sebagai *Content manager*. ID folder ada di URL folder.
+5. **Isi env.** Salin `.env.example` menjadi `.env.local` (lokal) atau isi di *Vercel → Settings → Environment Variables*:
+   - `GOOGLE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` (nilai `private_key` dari file JSON; baris baru ditulis `\n`), `GOOGLE_DRIVE_FOLDER_ID`
+   - `AUTH_SECRET` (string acak panjang), `ENCRYPTION_KEY` (kunci enkripsi rekening/NPWP; jangan diganti setelah ada data), `SETUP_TOKEN`, `CRON_SECRET`, dan `APP_URL` (alamat aplikasi, dipakai di QR verifikasi PDF)
+6. **Buat struktur tabel.** Ada dua cara:
+   - Buka `/setup` di aplikasi. Halaman ini membuat semua tab dan header, lalu akun Super Admin pertama.
+   - Atau jalankan perintah berikut dari terminal:
 
-## Learn More
+     ```bash
+     npm run setup:sheets
+     ```
 
-To learn more about Next.js, take a look at the following resources:
+7. **Input data master** dari menu Data Master, mengikuti checklist deployment di halaman tersebut.
+8. **Cron.** Panggil `GET /api/cron?token=<CRON_SECRET>` setiap 5–10 menit (misalnya lewat Vercel Cron atau cron-job.org) untuk pengingat dan penutupan otomatis check-out yang terlupa.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Aturan mengubah struktur sheet
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Header baris 1 dikelola aplikasi. **Jangan mengganti nama, mengubah urutan, atau menghapus kolom.** Kolom baru hanya boleh ditambah di akhir lewat `src/lib/db/schema.ts`, lalu jalankan setup lagi.
+- Data boleh dibaca dan difilter langsung di sheet. **Jangan mengedit data langsung di sheet**, karena perubahan itu tidak tercatat di log audit dan tidak melewati validasi.
 
-## Deploy on Vercel
+## Batasan Google Sheets sebagai database
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Sheets tidak punya constraint, transaksi, atau kunci baris. Aturan integritas ERD (tidak bayar dobel, jadwal tidak bertabrakan, satu laporan per sesi, data terkunci setelah verifikasi) dijaga di kode aplikasi:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Semua penulisan ke satu tabel diantrikan, dan data terbaru selalu dibaca ulang sebelum menulis (`src/lib/db/index.ts`).
+- Antrian ini berlaku **per instance server**. Untuk keamanan maksimal, jalankan satu instance, misalnya `next start` di satu VM atau Vercel dengan konkurensi rendah. Pengecekan ulang di setiap aksi tetap mencegah sebagian besar konflik.
+- Kuota Sheets API sekitar 60 baca/menit per user dan 300 per project. Hasil baca di-cache 10 detik (`DB_CACHE_TTL_MS`).
+- Kapasitasnya 10 juta sel per spreadsheet. Dengan ±1.000 sesi/bulan, kapasitas ini cukup untuk beberapa tahun. Arsipkan `audit_logs` dan `notifications` secara berkala jika mendekati batas.
+
+Kalau volume atau jumlah pengguna sudah besar, ganti driver di `src/lib/db/driver.ts` ke PostgreSQL. Seluruh aplikasi mengakses data lewat `src/lib/db/index.ts`, jadi modul lain tidak perlu diubah.
+
+## Struktur kode
+
+```
+src/lib/db/          skema tabel (ERD), driver Sheets/lokal, akses data + audit otomatis
+src/lib/auth.ts      login (WA/email + password), sesi cookie, cek akses di server
+src/lib/rbac.ts      matriks hak akses PRD per peran dan brand
+src/lib/settings.ts  semua angka bisnis sebagai pengaturan (toleransi, radius, bobot, …)
+src/lib/domain/      logika per modul (jadwal, absensi, tracker, analitik, pembayaran, penyesuaian)
+src/lib/pdf.ts       PDF dengan kop, nomor dokumen, QR verifikasi, blok tanda tangan
+src/lib/notify.ts    notifikasi aplikasi + WA/email
+src/app/(app)/       halaman per modul
+```

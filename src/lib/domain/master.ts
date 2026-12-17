@@ -1,0 +1,504 @@
+import "server-only";
+import { all, insert, update, softDelete, where, Row, TableName, RuleError, Actor } from "../db";
+import { ROLE_CODES, RoleCode, SessionUser, can, hasRole } from "../rbac";
+import { normalizeWa, hashPassword } from "../auth";
+import { DEFAULT_TEMPLATES } from "../notify";
+import { namaHari } from "../time";
+
+/**
+ * Konfigurasi data master sederhana (form + daftar). Satu konfigurasi dipakai
+ * oleh halaman /master/[slug] dan server action penyimpanannya.
+ */
+
+export type FieldType = "text" | "number" | "bool" | "select" | "date" | "time" | "textarea" | "list";
+export type OptionSource = "brands" | "platforms" | "studios" | "users" | [string, string][];
+
+export type FieldDef = {
+  key: string;
+  label: string;
+  type: FieldType;
+  required?: boolean;
+  options?: OptionSource;
+  /** Pilihan kosong diperbolehkan untuk select (misalnya brand "semua"). */
+  emptyLabel?: string;
+  hint?: string;
+  default?: string | number | boolean;
+  step?: string;
+};
+
+export type MasterConfig = {
+  slug: string;
+  table: TableName;
+  title: string;
+  desc: string;
+  fields: FieldDef[];
+  /** Kolom yang tampil di daftar. */
+  list: string[];
+  /** Tabel + kolom yang merujuk baris ini (data terpakai tidak bisa dihapus). */
+  refs: [TableName, string][];
+  sort?: (a: Record<string, unknown>, b: Record<string, unknown>) => number;
+};
+
+const HARI_OPTS: [string, string][] = [1, 2, 3, 4, 5, 6, 0].map((d) => [String(d), namaHari(d)]);
+
+export const JENIS_JAM: [string, string][] = [
+  ["reguler", "Reguler"],
+  ["lembur_reguler", "Lembur reguler"],
+  ["lembur_additional", "Lembur additional (22.00–02.00)"],
+  ["ramadan", "Ramadan"],
+  ["kampanye", "Kampanye"],
+  ["transport", "Transport"],
+];
+
+export const MASTERS: MasterConfig[] = [
+  {
+    slug: "brands",
+    table: "brands",
+    title: "Brand",
+    desc: "Nama, kategori, mode kepatuhan, dan logo brand.",
+    fields: [
+      { key: "nama", label: "Nama brand", type: "text", required: true },
+      { key: "kategori", label: "Kategori", type: "select", options: [["fashion muslim", "Fashion muslim"], ["menswear", "Menswear"], ["mom & baby", "Mom & baby"], ["lainnya", "Lainnya"]] },
+      { key: "mode_kepatuhan", label: "Mode kepatuhan", type: "select", options: [["umum", "Umum"], ["alkes", "Alat kesehatan (alkes)"]], default: "umum" },
+      { key: "logo_url", label: "URL logo", type: "text" },
+      { key: "aktif", label: "Aktif", type: "bool", default: true },
+    ],
+    list: ["nama", "kategori", "mode_kepatuhan", "aktif"],
+    refs: [["live_sessions", "brand_id"], ["products", "brand_id"], ["slot_templates", "brand_id"], ["rate_cards", "brand_id"], ["user_brand_access", "brand_id"], ["schedule_weeks", "brand_id"]],
+  },
+  {
+    slug: "platforms",
+    table: "platforms",
+    title: "Platform",
+    desc: "TikTok Shop, Shopee, dan aturan khususnya.",
+    fields: [
+      { key: "nama", label: "Nama platform", type: "text", required: true },
+      { key: "kode", label: "Kode", type: "text", required: true, hint: "Misalnya tiktok, shopee" },
+      { key: "aturan_khusus", label: "Aturan khusus", type: "textarea", hint: "Misalnya host wajib tampil, wajib berbahasa Indonesia" },
+      { key: "aktif", label: "Aktif", type: "bool", default: true },
+    ],
+    list: ["nama", "kode", "aturan_khusus", "aktif"],
+    refs: [["live_sessions", "platform_id"], ["slot_templates", "platform_id"]],
+  },
+  {
+    slug: "studios",
+    table: "studios",
+    title: "Studio",
+    desc: "Nama, alamat, titik lokasi, dan radius absen.",
+    fields: [
+      { key: "nama", label: "Nama studio", type: "text", required: true },
+      { key: "alamat", label: "Alamat", type: "textarea" },
+      { key: "lat", label: "Latitude", type: "number", required: true, step: "any" },
+      { key: "lng", label: "Longitude", type: "number", required: true, step: "any" },
+      { key: "radius_meter", label: "Radius absen (meter)", type: "number", default: 100 },
+      { key: "aktif", label: "Aktif", type: "bool", default: true },
+    ],
+    list: ["nama", "alamat", "lat", "lng", "radius_meter", "aktif"],
+    refs: [["live_sessions", "studio_id"], ["slot_templates", "studio_id"], ["studio_equipment", "studio_id"]],
+  },
+  {
+    slug: "products",
+    table: "products",
+    title: "Produk",
+    desc: "SKU, nama, dan rentang harga per brand. Dipakai untuk 3 produk terlaris dan validasi GMV.",
+    fields: [
+      { key: "brand_id", label: "Brand", type: "select", options: "brands", required: true },
+      { key: "sku", label: "SKU", type: "text", required: true },
+      { key: "nama", label: "Nama produk", type: "text", required: true },
+      { key: "harga_min", label: "Harga termurah", type: "number", required: true },
+      { key: "harga_max", label: "Harga termahal", type: "number", required: true },
+      { key: "aktif", label: "Aktif", type: "bool", default: true },
+    ],
+    list: ["brand_id", "sku", "nama", "harga_min", "harga_max", "aktif"],
+    refs: [["live_report_products", "product_id"], ["live_events", "product_id"]],
+  },
+  {
+    slug: "slot-templates",
+    table: "slot_templates",
+    title: "Template slot",
+    desc: "Pola jam per brand dan platform, dipakai membuat draf jadwal mingguan.",
+    fields: [
+      { key: "brand_id", label: "Brand", type: "select", options: "brands", required: true },
+      { key: "platform_id", label: "Platform", type: "select", options: "platforms", required: true },
+      { key: "studio_id", label: "Studio", type: "select", options: "studios", required: true },
+      { key: "hari", label: "Hari", type: "select", options: HARI_OPTS, required: true },
+      { key: "jam_mulai", label: "Jam mulai", type: "time", required: true },
+      { key: "jam_selesai", label: "Jam selesai", type: "time", required: true, hint: "Lebih kecil dari jam mulai berarti lewat tengah malam" },
+      { key: "butuh_host", label: "Jumlah host", type: "number", default: 1 },
+      { key: "butuh_op", label: "Jumlah OP", type: "number", default: 0, hint: "Saat ini OP hanya ada di Heylocal; isi 0 untuk brand lain." },
+      { key: "aktif", label: "Aktif", type: "bool", default: true },
+    ],
+    list: ["brand_id", "platform_id", "studio_id", "hari", "jam_mulai", "jam_selesai", "butuh_host", "butuh_op", "aktif"],
+    refs: [],
+    sort: (a, b) =>
+      String(a.brand_id).localeCompare(String(b.brand_id)) ||
+      String(a.platform_id).localeCompare(String(b.platform_id)) ||
+      ((Number(a.hari) + 6) % 7) - ((Number(b.hari) + 6) % 7) ||
+      String(a.jam_mulai).localeCompare(String(b.jam_mulai)),
+  },
+  {
+    slug: "rate-cards",
+    table: "rate_cards",
+    title: "Rate card",
+    desc: "Tarif per peran, status kerja, brand, jenis jam, dan tanggal berlaku. Rentang berlaku tidak boleh beririsan.",
+    fields: [
+      { key: "peran", label: "Peran", type: "select", options: [["host", "Host"], ["op", "OP"]], required: true },
+      { key: "status_kerja", label: "Status kerja", type: "select", options: [["freelance", "Freelance"], ["inhouse", "In-house"]], required: true },
+      { key: "brand_id", label: "Brand", type: "select", options: "brands", emptyLabel: "Semua brand" },
+      { key: "jenis_jam", label: "Jenis jam", type: "select", options: JENIS_JAM, required: true },
+      { key: "satuan", label: "Satuan", type: "select", options: [["jam", "per jam"], ["hari", "per hari"]], default: "jam" },
+      { key: "nilai", label: "Nilai (Rp)", type: "number", required: true },
+      { key: "berlaku_mulai", label: "Berlaku mulai", type: "date", required: true },
+      { key: "berlaku_sampai", label: "Berlaku sampai", type: "date", hint: "Kosongkan jika masih berlaku" },
+    ],
+    list: ["peran", "status_kerja", "brand_id", "jenis_jam", "satuan", "nilai", "berlaku_mulai", "berlaku_sampai"],
+    refs: [["payment_items", "rate_id"]],
+  },
+  {
+    slug: "campaigns",
+    table: "campaigns",
+    title: "Kalender kampanye",
+    desc: "Double date, payday, dan Ramadan: slot tambahan dan transport.",
+    fields: [
+      { key: "nama", label: "Nama kampanye", type: "text", required: true },
+      { key: "jenis", label: "Jenis", type: "select", options: [["double_date", "Double date"], ["payday", "Payday"], ["ramadan", "Ramadan"], ["lainnya", "Lainnya"]], required: true },
+      { key: "tgl_mulai", label: "Tanggal mulai", type: "date", required: true },
+      { key: "tgl_selesai", label: "Tanggal selesai", type: "date", required: true },
+      { key: "slot_tambahan", label: "Slot tambahan", type: "list", hint: "Pisahkan dengan koma, misalnya 22:00-02:00" },
+      { key: "transport_aktif", label: "Transport aktif", type: "bool" },
+    ],
+    list: ["nama", "jenis", "tgl_mulai", "tgl_selesai", "slot_tambahan", "transport_aktif"],
+    refs: [["live_sessions", "campaign_id"]],
+  },
+  {
+    slug: "signatories",
+    table: "signatories",
+    title: "Penandatangan",
+    desc: "Urutan dan jabatan penandatangan per jenis dokumen. Nama dan jabatan disalin ke dokumen saat menyetujui.",
+    fields: [
+      { key: "jenis_dokumen", label: "Jenis dokumen", type: "select", options: [["form_pembayaran", "Form Pengajuan Pembayaran"], ["internal_memo", "Internal Memo"], ["rekap_lembur", "Rekap lembur HR"], ["form_transport", "Form transport"], ["berita_acara", "Berita acara penyesuaian"]], required: true },
+      { key: "brand_id", label: "Brand", type: "select", options: "brands", emptyLabel: "Semua brand" },
+      { key: "urutan", label: "Urutan", type: "number", required: true, default: 1 },
+      { key: "peran_ttd", label: "Peran tanda tangan", type: "select", options: [["diajukan", "Diajukan oleh"], ["dibuat", "Dibuat oleh"], ["disetujui", "Disetujui oleh"], ["diketahui", "Diketahui oleh"]], required: true },
+      { key: "user_id", label: "Akun (untuk persetujuan di aplikasi)", type: "select", options: "users", emptyLabel: "— tanpa akun —" },
+      { key: "nama", label: "Nama", type: "text", hint: "Kosongkan untuk memakai nama akun" },
+      { key: "jabatan", label: "Jabatan", type: "text", required: true },
+      { key: "aktif", label: "Aktif", type: "bool", default: true },
+    ],
+    list: ["jenis_dokumen", "brand_id", "urutan", "peran_ttd", "nama", "jabatan", "aktif"],
+    refs: [["payment_approvals", "signatory_id"]],
+    sort: (a, b) =>
+      String(a.jenis_dokumen).localeCompare(String(b.jenis_dokumen)) ||
+      String(a.brand_id).localeCompare(String(b.brand_id)) ||
+      Number(a.urutan) - Number(b.urutan),
+  },
+  {
+    slug: "notification-templates",
+    table: "notification_templates",
+    title: "Template notifikasi",
+    desc: "Isi pesan WA, email, dan aplikasi. Tanpa template, sistem memakai teks bawaan. Variabel ditulis {nama}.",
+    fields: [
+      { key: "kode", label: "Kode", type: "select", options: Object.keys(DEFAULT_TEMPLATES).map((k) => [k, k] as [string, string]), required: true },
+      { key: "kanal", label: "Kanal", type: "select", options: [["aplikasi", "Aplikasi"], ["wa", "WhatsApp"], ["email", "Email"], ["semua", "Semua"]], required: true, default: "wa" },
+      { key: "judul", label: "Judul", type: "text" },
+      { key: "isi", label: "Isi pesan", type: "textarea", required: true },
+      { key: "id_template_wa", label: "ID template WA (disetujui Meta)", type: "text" },
+      { key: "aktif", label: "Aktif", type: "bool", default: true },
+    ],
+    list: ["kode", "kanal", "judul", "isi", "aktif"],
+    refs: [],
+  },
+];
+
+export function masterBySlug(slug: string) {
+  return MASTERS.find((m) => m.slug === slug);
+}
+
+// ── Hak akses ──────────────────────────────────────────────────────────────
+
+/** Super Admin mengelola semua master; Brand Approval boleh mengelola produk brand-nya. */
+export function canManage(u: SessionUser, cfg: MasterConfig, brandId?: string) {
+  if (can(u, "master", "K")) return true;
+  if (cfg.table === "products" && hasRole(u, "brand_approval")) {
+    return brandId === undefined || u.brandIds === "all" || u.brandIds.includes(brandId);
+  }
+  return false;
+}
+
+export function canView(u: SessionUser, cfg: MasterConfig) {
+  if (can(u, "master", "L")) return true;
+  return cfg.table === "products" && hasRole(u, "brand_approval");
+}
+
+// ── Opsi select ────────────────────────────────────────────────────────────
+
+export async function resolveOptions(src: OptionSource | undefined): Promise<[string, string][]> {
+  if (!src) return [];
+  if (Array.isArray(src)) return src;
+  if (src === "brands") return (await all("brands")).map((b) => [b.id, b.nama + (b.aktif ? "" : " (nonaktif)")]);
+  if (src === "platforms") return (await all("platforms")).map((b) => [b.id, b.nama + (b.aktif ? "" : " (nonaktif)")]);
+  if (src === "studios") return (await all("studios")).map((b) => [b.id, b.nama + (b.aktif ? "" : " (nonaktif)")]);
+  if (src === "users")
+    return (await all("users"))
+      .filter((x) => x.status !== "keluar")
+      .sort((a, b) => a.nama_lengkap.localeCompare(b.nama_lengkap))
+      .map((x) => [x.id, x.nama_lengkap]);
+  return [];
+}
+
+// ── Simpan / hapus ─────────────────────────────────────────────────────────
+
+/** Mengubah nilai form menjadi nilai baris sesuai tipe field. */
+export function parseFields(cfg: MasterConfig, fd: FormData): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const errors: string[] = [];
+  for (const f of cfg.fields) {
+    const raw = String(fd.get(f.key) ?? "").trim();
+    let v: unknown;
+    switch (f.type) {
+      case "bool":
+        v = fd.get(f.key) === "on";
+        break;
+      case "number":
+        if (raw === "") v = null;
+        else {
+          const n = Number(raw.replace(",", "."));
+          if (!Number.isFinite(n)) errors.push(`${f.label} harus angka`);
+          v = n;
+        }
+        break;
+      case "list":
+        v = raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : [];
+        break;
+      default:
+        v = raw;
+    }
+    if (f.required && (v === "" || v === null)) errors.push(`${f.label} wajib diisi`);
+    out[f.key] = v;
+  }
+  if (errors.length) throw new RuleError(errors.join("\n"));
+  return out;
+}
+
+const dateMax = (d: string) => d || "9999-12-31";
+
+/** Aturan khusus per tabel sebelum disimpan. */
+async function validate(cfg: MasterConfig, data: Record<string, unknown>, id: string | null) {
+  const others = (await all(cfg.table, { fresh: true })).filter((r) => r.id !== id) as unknown as Record<string, unknown>[];
+  const dup = (key: string, label: string, scope?: string) => {
+    const v = String(data[key] ?? "").trim().toLowerCase();
+    if (!v) return;
+    if (others.some((o) => String(o[key] ?? "").trim().toLowerCase() === v && (!scope || o[scope] === data[scope]))) {
+      throw new RuleError(`${label} "${data[key]}" sudah ada.`);
+    }
+  };
+  switch (cfg.table) {
+    case "brands":
+      dup("nama", "Brand");
+      break;
+    case "platforms":
+      dup("nama", "Platform");
+      dup("kode", "Kode platform");
+      break;
+    case "studios": {
+      const lat = Number(data.lat), lng = Number(data.lng);
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) throw new RuleError("Koordinat tidak valid.");
+      if (!data.radius_meter || Number(data.radius_meter) <= 0) data.radius_meter = 100;
+      break;
+    }
+    case "products":
+      dup("sku", "SKU", "brand_id");
+      if (Number(data.harga_min) < 0 || Number(data.harga_max) < Number(data.harga_min)) {
+        throw new RuleError("Harga termahal harus ≥ harga termurah, dan harga tidak boleh negatif.");
+      }
+      break;
+    case "slot_templates": {
+      if (data.jam_mulai === data.jam_selesai) throw new RuleError("Jam mulai dan jam selesai tidak boleh sama.");
+      if (Number(data.butuh_host ?? 0) < 0 || Number(data.butuh_op ?? 0) < 0) throw new RuleError("Jumlah host/OP tidak boleh negatif.");
+      if (Number(data.butuh_host ?? 0) + Number(data.butuh_op ?? 0) === 0) throw new RuleError("Slot butuh minimal satu host atau OP.");
+      break;
+    }
+    case "rate_cards": {
+      if (Number(data.nilai) < 0) throw new RuleError("Nilai tarif tidak boleh negatif.");
+      const a1 = String(data.berlaku_mulai), a2 = dateMax(String(data.berlaku_sampai ?? ""));
+      if (a2 < a1) throw new RuleError("Tanggal berlaku sampai harus setelah tanggal mulai.");
+      const clash = others.find(
+        (o) =>
+          o.peran === data.peran &&
+          o.status_kerja === data.status_kerja &&
+          String(o.brand_id ?? "") === String(data.brand_id ?? "") &&
+          o.jenis_jam === data.jenis_jam &&
+          String(o.berlaku_mulai) <= a2 &&
+          a1 <= dateMax(String(o.berlaku_sampai ?? "")),
+      );
+      if (clash) {
+        throw new RuleError(
+          `Rentang berlaku beririsan dengan tarif lain (${clash.berlaku_mulai} s.d. ${clash.berlaku_sampai || "seterusnya"}, Rp${Number(clash.nilai).toLocaleString("id-ID")}). Isi "berlaku sampai" pada tarif lama terlebih dahulu.`,
+        );
+      }
+      break;
+    }
+    case "campaigns":
+      if (String(data.tgl_selesai) < String(data.tgl_mulai)) throw new RuleError("Tanggal selesai harus setelah tanggal mulai.");
+      for (const s of (data.slot_tambahan as string[]) ?? []) {
+        if (!/^\d{2}:\d{2}-\d{2}:\d{2}$/.test(s)) throw new RuleError(`Format slot tambahan "${s}" salah. Contoh: 22:00-02:00`);
+      }
+      break;
+    case "signatories":
+      if (!data.nama && data.user_id) {
+        const u = (await all("users")).find((x) => x.id === data.user_id);
+        data.nama = u?.nama_lengkap ?? "";
+      }
+      if (!data.nama) throw new RuleError("Nama penandatangan wajib diisi (atau pilih akun).");
+      break;
+    case "notification_templates":
+      dup("kode", "Template dengan kode dan kanal ini", "kanal");
+      break;
+  }
+}
+
+export async function saveMaster(u: SessionUser, cfg: MasterConfig, id: string | null, fd: FormData, actor: Actor) {
+  const data = parseFields(cfg, fd);
+  if (!canManage(u, cfg, (data.brand_id as string) || undefined)) throw new RuleError("Anda tidak punya akses untuk mengubah data ini.");
+  if (id) {
+    const ex = (await all(cfg.table)).find((r) => r.id === id) as unknown as Record<string, unknown> | undefined;
+    if (!ex) throw new RuleError("Data tidak ditemukan.");
+    if (!canManage(u, cfg, (ex.brand_id as string) || undefined)) throw new RuleError("Anda tidak punya akses untuk mengubah data ini.");
+  }
+  await validate(cfg, data, id);
+  if (id) return update(cfg.table, id, data as Partial<Row<TableName>>, actor);
+  return insert(cfg.table, data as Partial<Row<TableName>>, actor);
+}
+
+/** Jumlah baris lain yang merujuk baris ini. */
+export async function usageCount(cfg: MasterConfig, id: string) {
+  let n = 0;
+  for (const [t, col] of cfg.refs) {
+    n += (await where(t, (r) => (r as unknown as Record<string, unknown>)[col] === id)).length;
+  }
+  return n;
+}
+
+export async function removeMaster(u: SessionUser, cfg: MasterConfig, id: string, actor: Actor) {
+  const ex = (await all(cfg.table)).find((r) => r.id === id) as unknown as Record<string, unknown> | undefined;
+  if (!ex) throw new RuleError("Data tidak ditemukan.");
+  if (!canManage(u, cfg, (ex.brand_id as string) || undefined)) throw new RuleError("Anda tidak punya akses.");
+  const used = await usageCount(cfg, id);
+  if (used > 0) {
+    throw new RuleError(`Data ini sudah dipakai di ${used} baris lain sehingga tidak bisa dihapus. Nonaktifkan saja supaya data lama tetap benar.`);
+  }
+  return softDelete(cfg.table, id, actor);
+}
+
+export async function toggleActive(u: SessionUser, cfg: MasterConfig, id: string, actor: Actor) {
+  if (!cfg.fields.some((f) => f.key === "aktif")) throw new RuleError("Data ini tidak punya status aktif.");
+  const ex = (await all(cfg.table)).find((r) => r.id === id) as unknown as Record<string, unknown> | undefined;
+  if (!ex) throw new RuleError("Data tidak ditemukan.");
+  if (!canManage(u, cfg, (ex.brand_id as string) || undefined)) throw new RuleError("Anda tidak punya akses.");
+  return update(cfg.table, id, { aktif: !ex.aktif } as Partial<Row<TableName>>, actor, ex.aktif ? "nonaktifkan" : "aktifkan");
+}
+
+// ── Akun, peran, akses brand, profil, kontrak ─────────────────────────────
+
+
+export const USER_STATUS: [string, string][] = [
+  ["onboarding", "Onboarding"],
+  ["aktif", "Aktif"],
+  ["nonaktif", "Nonaktif"],
+  ["keluar", "Keluar"],
+];
+
+export function validWa(wa: string) {
+  return /^62\d{8,13}$/.test(wa);
+}
+
+export function validEmail(e: string) {
+  return !e || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+}
+
+export type UserInput = {
+  nama_lengkap: string;
+  nama_panggilan: string;
+  no_wa: string;
+  email: string;
+  password: string;
+  status: string;
+  roles: RoleCode[];
+  brands: string[];
+  jadwalBrands: string[];
+  profile: Partial<Row<"worker_profiles">> | null;
+};
+
+/** Cek duplikat WA/email terhadap akun lain. */
+export async function assertUniqueContact(no_wa: string, email: string, exceptId: string | null) {
+  const users = await all("users", { fresh: true });
+  const others = users.filter((x) => x.id !== exceptId);
+  if (no_wa && others.some((x) => normalizeWa(x.no_wa) === no_wa)) throw new RuleError(`Nomor WA ${no_wa} sudah dipakai akun lain.`);
+  if (email && others.some((x) => x.email && x.email.toLowerCase() === email)) throw new RuleError(`Email ${email} sudah dipakai akun lain.`);
+}
+
+/** Menyamakan baris user_roles dan user_brand_access dengan pilihan baru. */
+export async function syncAccess(userId: string, roleCodes: RoleCode[], brands: string[], jadwalBrands: string[], actor: Actor) {
+  const [roles, userRoles, access] = await Promise.all([all("roles", { fresh: true }), all("user_roles", { fresh: true }), all("user_brand_access", { fresh: true })]);
+  const wantRoleIds = roleCodes.map((c) => roles.find((r) => r.kode === c)?.id).filter(Boolean) as string[];
+  const current = userRoles.filter((ur) => ur.user_id === userId);
+  for (const rid of wantRoleIds) if (!current.some((c) => c.role_id === rid)) await insert("user_roles", { user_id: userId, role_id: rid }, actor);
+  for (const c of current) if (!wantRoleIds.includes(c.role_id)) await softDelete("user_roles", c.id, actor);
+
+  const curAccess = access.filter((a) => a.user_id === userId);
+  for (const b of brands) {
+    const ex = curAccess.find((a) => a.brand_id === b);
+    const boleh = jadwalBrands.includes(b);
+    if (!ex) await insert("user_brand_access", { user_id: userId, brand_id: b, boleh_dijadwalkan: boleh }, actor);
+    else if (ex.boleh_dijadwalkan !== boleh) await update("user_brand_access", ex.id, { boleh_dijadwalkan: boleh }, actor);
+  }
+  for (const a of curAccess) if (!brands.includes(a.brand_id)) await softDelete("user_brand_access", a.id, actor);
+}
+
+export async function upsertProfile(userId: string, profile: Partial<Row<"worker_profiles">>, actor: Actor) {
+  const ex = (await all("worker_profiles", { fresh: true })).find((p) => p.user_id === userId);
+  const { id: _id, ...rest } = profile;
+  void _id;
+  if (ex) return update("worker_profiles", ex.id, rest, actor);
+  return insert("worker_profiles", { ...rest, user_id: userId }, actor);
+}
+
+export async function saveUser(u: SessionUser, id: string | null, input: UserInput, actor: Actor) {
+  if (!can(u, "master", "K")) throw new RuleError("Hanya Super Admin yang bisa mengelola akun.");
+  const no_wa = normalizeWa(input.no_wa);
+  const email = input.email.trim().toLowerCase();
+  const errors: string[] = [];
+  if (!input.nama_lengkap.trim()) errors.push("Nama lengkap wajib diisi.");
+  if (!validWa(no_wa)) errors.push("Nomor WA tidak valid (contoh 0812xxxxxxx).");
+  if (!validEmail(email)) errors.push("Format email salah.");
+  if (input.password && input.password.length < 8) errors.push("Password minimal 8 karakter.");
+  if (!USER_STATUS.some(([k]) => k === input.status)) errors.push("Status tidak valid.");
+  const badRoles = input.roles.filter((r) => !ROLE_CODES.includes(r));
+  if (badRoles.length) errors.push(`Peran tidak dikenal: ${badRoles.join(", ")}`);
+  if (id === u.id && u.roles.includes("super_admin") && !input.roles.includes("super_admin")) {
+    errors.push("Anda tidak bisa mencabut peran Super Admin dari akun sendiri.");
+  }
+  if (errors.length) throw new RuleError(errors.join("\n"));
+  await assertUniqueContact(no_wa, email, id);
+
+  const base: Partial<Row<"users">> = {
+    nama_lengkap: input.nama_lengkap.trim(),
+    nama_panggilan: input.nama_panggilan.trim() || input.nama_lengkap.trim().split(" ")[0],
+    no_wa,
+    email,
+    status: input.status,
+  };
+  if (input.password) base.password_hash = await hashPassword(input.password);
+  const user = id ? await update("users", id, base, actor) : await insert("users", base, actor);
+  await syncAccess(user.id, input.roles, input.brands, input.jadwalBrands, actor);
+  if (input.profile) await upsertProfile(user.id, input.profile, actor);
+  return user;
+}
+
+export async function saveContract(u: SessionUser, userId: string, id: string | null, data: Partial<Row<"contracts">>, actor: Actor) {
+  if (!can(u, "master", "K") && !hasRole(u, "hr")) throw new RuleError("Hanya Super Admin atau HR yang bisa mengelola kontrak.");
+  if (!data.mulai) throw new RuleError("Tanggal mulai wajib diisi.");
+  if (data.selesai && data.selesai < data.mulai) throw new RuleError("Tanggal selesai harus setelah tanggal mulai.");
+  if (id) return update("contracts", id, data, actor);
+  return insert("contracts", { ...data, user_id: userId }, actor);
+}
