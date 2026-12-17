@@ -57,7 +57,9 @@ Buka http://localhost:3000 dan login dengan akun demo, misalnya `admin@demo.loca
      ```
 
 7. **Input data master** dari menu Data Master, mengikuti checklist deployment di halaman tersebut.
-8. **Cron.** Panggil `GET /api/cron?token=<CRON_SECRET>` setiap 5–10 menit (misalnya lewat Vercel Cron atau cron-job.org) untuk pengingat dan penutupan otomatis check-out yang terlupa.
+8. **Cron.** Endpoint `GET /api/cron?token=<CRON_SECRET>` mengirim pengingat dan menutup otomatis check-out yang terlupa. Endpoint ini perlu dipanggil setiap 10 menit.
+   - Vercel Hobby hanya mengizinkan cron harian, jadi `vercel.json` hanya menjalankannya sekali sehari pukul 03.00 WIB sebagai cadangan.
+   - Untuk tiap 10 menit, buat job gratis di cron-job.org dengan URL `https://<alamat-app>/api/cron?token=<CRON_SECRET>` dan jadwal setiap 10 menit. Di Vercel Pro, cukup ubah jadwal di `vercel.json` menjadi `*/10 * * * *`.
 
 ### Aturan mengubah struktur sheet
 
