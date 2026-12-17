@@ -30,9 +30,46 @@ function colLetter(n: number): string {
   return s;
 }
 
+/**
+ * Menormalkan private key dari env. Menerima: nilai private_key apa adanya
+ * (dengan \\n), dengan atau tanpa tanda kutip, baris baru asli, isi file JSON
+ * lengkap, atau versi base64 dari salah satunya.
+ */
+export function normalizePrivateKey(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let v = raw.trim();
+  if (!v.includes("-----BEGIN") && !v.startsWith("{") && /^[A-Za-z0-9+/=\s]+$/.test(v)) {
+    try {
+      const dec = Buffer.from(v, "base64").toString("utf8");
+      if (dec.includes("-----BEGIN") || dec.trim().startsWith("{")) v = dec.trim();
+    } catch {
+      /* bukan base64 */
+    }
+  }
+  if (v.startsWith("{")) {
+    try {
+      v = String(JSON.parse(v).private_key ?? "");
+    } catch {
+      /* bukan JSON */
+    }
+  }
+  v = v.replace(/^['"]+|['",]+$/g, "").trim();
+  v = v.replace(/\\r/g, "").replace(/\\n/g, "\n").replace(/\r/g, "");
+  const m = /-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END \1-----/.exec(v);
+  if (!m) return v;
+  const body = m[2].replace(/\s+/g, "");
+  const lines = body.match(/.{1,64}/g) ?? [];
+  return `-----BEGIN ${m[1]}-----\n${lines.join("\n")}\n-----END ${m[1]}-----\n`;
+}
+
 export function googleAuth(scopes: string[]) {
-  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  const key = process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim().replace(/^['"]|['"]$/g, "");
+  const key = normalizePrivateKey(process.env.GOOGLE_PRIVATE_KEY);
+  if (key && !/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(key)) {
+    throw new Error(
+      "GOOGLE_PRIVATE_KEY tidak valid: harus berisi teks dari '-----BEGIN PRIVATE KEY-----' sampai '-----END PRIVATE KEY-----' (nilai private_key di file JSON).",
+    );
+  }
   if (!email || !key) {
     throw new Error(
       "GOOGLE_SERVICE_ACCOUNT_EMAIL dan GOOGLE_PRIVATE_KEY belum diisi. Lihat README bagian Setup Google.",
