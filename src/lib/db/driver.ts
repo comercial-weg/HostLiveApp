@@ -7,14 +7,59 @@ import { TableName, headerOf, TABLES } from "./schema";
 /** Satu sel mentah dari sheet. */
 export type Cell = string | number | boolean | null;
 
-export interface Driver {
-  /** Membaca semua baris data (tanpa header) sebagai array sel, sesuai urutan header. */
-  read(table: TableName): Promise<Cell[][]>;
-  append(table: TableName, rows: Cell[][]): Promise<void>;
+export type WriteOp = {
+  table: TableName;
+  append?: Cell[][];
   /** rowIndex = indeks baris data (0 = baris pertama setelah header). */
-  update(table: TableName, updates: { rowIndex: number; values: Cell[] }[]): Promise<void>;
+  updates?: { rowIndex: number; values: Cell[] }[];
+};
+
+export interface Driver {
+  /** Membaca beberapa tabel sekaligus (satu permintaan API untuk Sheets). */
+  readMany(tables: TableName[]): Promise<Cell[][][]>;
+  /** Menulis ke beberapa tabel sekaligus (satu permintaan API untuk Sheets). */
+  commit(ops: WriteOp[]): Promise<void>;
   /** Membuat tab yang belum ada dan memastikan header sesuai skema. */
   ensureSchema(): Promise<{ created: string[]; updated: string[] }>;
+}
+
+/** Google menolak karena kuota/beban; aman dicoba lagi sebentar kemudian. */
+export class DbBusyError extends Error {
+  constructor(cause?: unknown) {
+    super("Database (Google Sheets) sedang sibuk karena batas kuota. Tunggu sebentar lalu coba lagi.");
+    this.name = "DbBusyError";
+    this.cause = cause;
+  }
+}
+
+function errStatus(e: unknown): number {
+  const x = e as { code?: unknown; status?: unknown; response?: { status?: unknown } };
+  const v = x?.response?.status ?? x?.status ?? x?.code;
+  return typeof v === "number" ? v : Number(v) || 0;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Mencoba ulang saat kena kuota (429). Untuk baca, error server sementara
+ * (5xx/koneksi putus) juga dicoba ulang; untuk tulis tidak, karena bisa jadi
+ * sudah diterapkan dan mengulang akan menggandakan baris.
+ */
+export async function withRetry<R>(fn: () => Promise<R>, kind: "read" | "write"): Promise<R> {
+  const delays = [600, 1500, 3000, 5000];
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const st = errStatus(e);
+      const code = (e as { code?: string })?.code;
+      const quota = st === 429 || /quota|rate limit/i.test(String((e as Error)?.message));
+      const transient = kind === "read" && (st >= 500 || code === "ECONNRESET" || code === "ETIMEDOUT");
+      if (!(quota || transient)) throw e;
+      if (i >= delays.length) throw quota ? new DbBusyError(e) : e;
+      await sleep(delays[i] + Math.floor(Math.random() * 400));
+    }
+  }
 }
 
 // ── Google Sheets ──────────────────────────────────────────────────────────
@@ -90,39 +135,60 @@ class SheetsDriver implements Driver {
     return `'${table}'!${from}:${last}`;
   }
 
-  async read(table: TableName): Promise<Cell[][]> {
-    const res = await this.api.spreadsheets.values.get({
+  private sheetIds: Map<string, number> | null = null;
+
+  private async sheetId(table: TableName): Promise<number> {
+    if (!this.sheetIds || !this.sheetIds.has(table)) {
+      const meta = await withRetry(
+        () => this.api.spreadsheets.get({ spreadsheetId: this.spreadsheetId, fields: "sheets.properties(sheetId,title)" }),
+        "read",
+      );
+      this.sheetIds = new Map((meta.data.sheets ?? []).map((s) => [s.properties?.title ?? "", s.properties?.sheetId ?? 0]));
+    }
+    const id = this.sheetIds.get(table);
+    if (id === undefined) throw new Error(`Tab "${table}" belum ada di spreadsheet. Jalankan setup.`);
+    return id;
+  }
+
+  async readMany(tables: TableName[]): Promise<Cell[][][]> {
+    if (!tables.length) return [];
+    const res = await this.api.spreadsheets.values.batchGet({
       spreadsheetId: this.spreadsheetId,
-      range: this.range(table, "A2"),
+      ranges: tables.map((t) => this.range(t, "A2")),
       valueRenderOption: "UNFORMATTED_VALUE",
     });
-    return (res.data.values ?? []) as Cell[][];
+    return tables.map((_, i) => (res.data.valueRanges?.[i]?.values ?? []) as Cell[][]);
   }
 
-  async append(table: TableName, rows: Cell[][]) {
-    if (!rows.length) return;
-    await this.api.spreadsheets.values.append({
-      spreadsheetId: this.spreadsheetId,
-      range: this.range(table),
-      valueInputOption: "RAW",
-      insertDataOption: "INSERT_ROWS",
-      requestBody: { values: rows },
-    });
-  }
-
-  async update(table: TableName, updates: { rowIndex: number; values: Cell[] }[]) {
-    if (!updates.length) return;
-    const last = colLetter(headerOf(table).length - 1);
-    await this.api.spreadsheets.values.batchUpdate({
-      spreadsheetId: this.spreadsheetId,
-      requestBody: {
-        valueInputOption: "RAW",
-        data: updates.map((u) => ({
-          range: `'${table}'!A${u.rowIndex + 2}:${last}${u.rowIndex + 2}`,
-          values: [u.values],
-        })),
-      },
-    });
+  async commit(ops: WriteOp[]) {
+    const cell = (v: Cell) =>
+      v === null || v === "" || v === undefined
+        ? {}
+        : typeof v === "number"
+          ? { userEnteredValue: { numberValue: v } }
+          : typeof v === "boolean"
+            ? { userEnteredValue: { boolValue: v } }
+            : { userEnteredValue: { stringValue: String(v) } };
+    const requests: object[] = [];
+    for (const op of ops) {
+      const sheetId = await this.sheetId(op.table);
+      if (op.append?.length) {
+        requests.push({
+          appendCells: { sheetId, rows: op.append.map((r) => ({ values: r.map(cell) })), fields: "userEnteredValue" },
+        });
+      }
+      for (const u of op.updates ?? []) {
+        requests.push({
+          updateCells: {
+            start: { sheetId, rowIndex: u.rowIndex + 1, columnIndex: 0 },
+            rows: [{ values: u.values.map(cell) }],
+            fields: "userEnteredValue",
+          },
+        });
+      }
+    }
+    if (!requests.length) return;
+    await this.api.spreadsheets.batchUpdate({ spreadsheetId: this.spreadsheetId, requestBody: { requests } });
   }
 
   async ensureSchema() {
@@ -167,6 +233,7 @@ class SheetsDriver implements Driver {
         requestBody: { valueInputOption: "RAW", data },
       });
     }
+    this.sheetIds = null;
     return { created: missing, updated };
   }
 }
@@ -209,17 +276,16 @@ class LocalDriver implements Driver {
     const mtime = (await fs.stat(this.file(t))).mtimeMs;
     this.mem.set(t, { mtime, rows });
   }
-  async read(t: TableName) {
-    return (await this.load(t)).map((r) => [...r]);
+  async readMany(tables: TableName[]) {
+    return Promise.all(tables.map(async (t) => (await this.load(t)).map((r) => [...r])));
   }
-  async append(t: TableName, rows: Cell[][]) {
-    const data = [...(await this.load(t)), ...rows.map((r) => [...r])];
-    await this.save(t, data);
-  }
-  async update(t: TableName, updates: { rowIndex: number; values: Cell[] }[]) {
-    const data = [...(await this.load(t))];
-    for (const u of updates) data[u.rowIndex] = [...u.values];
-    await this.save(t, data);
+  async commit(ops: WriteOp[]) {
+    for (const op of ops) {
+      const data = [...(await this.load(op.table))];
+      for (const u of op.updates ?? []) data[u.rowIndex] = [...u.values];
+      for (const r of op.append ?? []) data.push([...r]);
+      await this.save(op.table, data);
+    }
   }
   async ensureSchema() {
     await fs.mkdir(this.dir, { recursive: true });

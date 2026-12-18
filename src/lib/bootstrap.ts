@@ -11,7 +11,16 @@ export async function bootstrap() {
   return { ...schema, rolesAdded: missing.length };
 }
 
+const g = globalThis as unknown as { __hlSetupDone?: boolean };
+
+/**
+ * true hanya jika spreadsheet berhasil dibaca dan belum ada satu pun akun.
+ * Galat baca (misalnya kuota) dilempar, bukan dianggap "belum setup".
+ * Sekali terbukti sudah setup, hasilnya diingat selama proses server hidup.
+ */
 export async function needsSetup() {
+  if (g.__hlSetupDone) return false;
   const users = await all("users", { includeDeleted: true });
+  if (users.length) g.__hlSetupDone = true;
   return users.length === 0;
 }

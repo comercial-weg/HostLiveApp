@@ -72,7 +72,11 @@ Sheets tidak punya constraint, transaksi, atau kunci baris. Aturan integritas ER
 
 - Semua penulisan ke satu tabel diantrikan, dan data terbaru selalu dibaca ulang sebelum menulis (`src/lib/db/index.ts`).
 - Antrian ini berlaku **per instance server**. Untuk keamanan maksimal, jalankan satu instance, misalnya `next start` di satu VM atau Vercel dengan konkurensi rendah. Pengecekan ulang di setiap aksi tetap mencegah sebagian besar konflik.
-- Kuota Sheets API sekitar 60 baca/menit per user dan 300 per project. Hasil baca di-cache 10 detik (`DB_CACHE_TTL_MS`).
+- Kuota Sheets API sekitar 60 baca dan 60 tulis per menit untuk satu service account. Supaya tidak kena batas:
+  - semua tabel dibaca sekaligus dalam **satu** permintaan, lalu disimpan di memori server selama 60 detik (`DB_CACHE_TTL_MS`). Data yang lebih lama ditampilkan dulu sambil diperbarui di belakang;
+  - setiap simpan mengirim baris data dan audit log dalam **satu** permintaan; impor Excel dan pengingat cron ditulis per tabel, bukan per baris;
+  - kalau Google tetap menolak (error 429), aplikasi mencoba ulang dengan jeda. Halaman biasa memakai data terakhir; aksi simpan menampilkan pesan "database sedang sibuk" dan tidak ada yang tersimpan setengah. Pengguna tidak lagi dilempar ke halaman login/setup karena kuota.
+  - Perubahan yang dibuat langsung di spreadsheet (bukan lewat aplikasi) baru terlihat di aplikasi paling lambat sekitar 1–2 menit.
 - Kapasitasnya 10 juta sel per spreadsheet. Dengan ±1.000 sesi/bulan, kapasitas ini cukup untuk beberapa tahun. Arsipkan `audit_logs` dan `notifications` secara berkala jika mendekati batas.
 
 Kalau volume atau jumlah pengguna sudah besar, ganti driver di `src/lib/db/driver.ts` ke PostgreSQL. Seluruh aplikasi mengakses data lewat `src/lib/db/index.ts`, jadi modul lain tidak perlu diubah.

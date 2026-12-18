@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
-import { Actor, Row, RuleError, all, find, findOrThrow, insert, update, where } from "../db";
+import { Actor, Row, RuleError, all, find, findOrThrow, insert, update, updateWhere, where } from "../db";
 import { getSettings } from "../settings";
 import { dataUrlToBuffer, saveFile, sha256 } from "../storage";
 import { addDays, fmtDate, fmtRange, minutesBetween, todayWib, wibParts, wibToIso } from "../time";
@@ -241,7 +241,8 @@ export async function recordManual(
   const existing = await logsOf(assignmentId, true);
   const masuk = existing.find((l) => l.jenis === "masuk");
   if (jenis === "pulang" && !masuk) throw new RuleError("Catat absen masuk dulu.");
-  for (const l of existing.filter((x) => x.jenis === jenis)) await update("attendance_logs", l.id, { aktif: false }, actor, "ganti_manual");
+  const lama = existing.filter((x) => x.jenis === jenis).map((l) => l.id);
+  if (lama.length) await updateWhere("attendance_logs", lama, () => ({ aktif: false }), actor, "ganti_manual");
 
   let menit = 0;
   if (jenis === "masuk") {
@@ -286,7 +287,8 @@ export async function approveAttendance(assignmentIds: string[], actor: Actor) {
       skipped.push(id);
       continue;
     }
-    for (const l of logs) if (!l.disetujui_oleh && l.status !== "ditolak") await update("attendance_logs", l.id, { disetujui_oleh: actor?.id ?? "" }, actor, "setujui");
+    const belum = logs.filter((l) => !l.disetujui_oleh && l.status !== "ditolak").map((l) => l.id);
+    if (belum.length) await updateWhere("attendance_logs", belum, () => ({ disetujui_oleh: actor?.id ?? "" }), actor, "setujui");
     await update("session_assignments", id, { terverifikasi: true }, actor, "verifikasi_absen");
     done.push(id);
   }

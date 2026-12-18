@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { SignJWT, jwtVerify } from "jose";
+import { JWTPayload, SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { all, find, update, Actor } from "./db";
 import { Feature, RoleCode, SessionUser, brandScope, can } from "./rbac";
@@ -68,7 +68,8 @@ export async function login(identifier: string, password: string): Promise<Sessi
   if (!su) return null;
   const ip = (await headers()).get("x-forwarded-for") ?? "";
   await update("users", u.id, { last_login: new Date().toISOString() }, { id: u.id, ip }, "login");
-  const token = await new SignJWT({ sub: u.id })
+  // Peran ikut disimpan di token sebagai cadangan saat database sedang tidak bisa dibaca.
+  const token = await new SignJWT({ sub: u.id, nama: su.nama, roles: su.roles, brandIds: su.brandIds })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
@@ -87,14 +88,30 @@ export async function logout() {
   (await cookies()).delete(COOKIE);
 }
 
+/**
+ * Pengguna yang sedang login. Token tidak valid → null (ke halaman login).
+ * Database gagal dibaca (kuota/jaringan) → pakai peran yang tersimpan di token,
+ * jadi pengguna tidak terlempar ke login hanya karena Google sedang sibuk.
+ */
 export async function currentUser(): Promise<SessionUser | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
+  let payload: JWTPayload;
   try {
-    const { payload } = await jwtVerify(token, secret());
-    return payload.sub ? await loadSessionUser(payload.sub) : null;
+    ({ payload } = await jwtVerify(token, secret()));
   } catch {
     return null;
+  }
+  if (!payload.sub) return null;
+  try {
+    return await loadSessionUser(payload.sub);
+  } catch (e) {
+    const p = payload as JWTPayload & { nama?: string; roles?: RoleCode[]; brandIds?: string[] | "all" };
+    if (Array.isArray(p.roles)) {
+      console.warn("[auth] database tidak terbaca, memakai sesi dari token:", (e as Error)?.message);
+      return { id: payload.sub, nama: p.nama ?? "", roles: p.roles, brandIds: p.brandIds as SessionUser["brandIds"] };
+    }
+    throw e;
   }
 }
 

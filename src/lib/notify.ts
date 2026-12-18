@@ -1,5 +1,21 @@
 import "server-only";
+import { AsyncLocalStorage } from "async_hooks";
 import { all, find, insertMany, update, Row } from "./db";
+
+const buffer = new AsyncLocalStorage<Partial<Row<"notifications">>[]>();
+
+/**
+ * Mengumpulkan semua notifikasi yang dibuat di dalam `fn` lalu menulisnya
+ * sekali di akhir (dipakai tugas berkala yang mengirim banyak pengingat).
+ */
+export async function batchNotifications<R>(fn: () => Promise<R>): Promise<R> {
+  const rows: Partial<Row<"notifications">>[] = [];
+  try {
+    return await buffer.run(rows, fn);
+  } finally {
+    if (rows.length) await insertMany("notifications", rows, null);
+  }
+}
 
 /**
  * M10 Notifikasi. Kanal: aplikasi (selalu), WhatsApp (utama), email (cadangan).
@@ -90,7 +106,9 @@ export async function notify(
       });
     }
   }
-  await insertMany("notifications", rows, null);
+  const buf = buffer.getStore();
+  if (buf) buf.push(...rows);
+  else await insertMany("notifications", rows, null);
 }
 
 export async function usersWithRole(code: string, brandId?: string): Promise<string[]> {

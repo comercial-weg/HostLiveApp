@@ -1,22 +1,41 @@
 import "server-only";
 import { randomUUID } from "crypto";
-import { Cell, getDriver } from "./driver";
-import { APPEND_ONLY, ColType, Row, TableName, columnsOf, headerOf } from "./schema";
+import { Cell, WriteOp, getDriver, withRetry } from "./driver";
+import { APPEND_ONLY, ColType, Row, TABLES, TableName, columnsOf, headerOf } from "./schema";
 
 export type { Row, TableName } from "./schema";
+export { DbBusyError } from "./driver";
 
 /**
  * Lapisan akses data di atas Google Sheets.
  *
  * Sheets tidak punya constraint atau transaksi, jadi aturan integritas ERD
  * (unik, tidak bertabrakan, data terkunci) dijaga di kode aplikasi. Semua
- * penulisan ke satu tabel diantrikan (mutex per tabel) dan selalu membaca
- * ulang data terbaru sebelum menulis.
+ * penulisan ke satu tabel diantrikan (mutex per tabel).
+ *
+ * Hemat kuota (Google membatasi ±60 permintaan/menit per service account):
+ * - Baca: semua tabel dibaca sekaligus dalam satu batchGet (kecuali log besar),
+ *   lalu disimpan di memori server.
+ * - Cache 60 detik; tulisan sendiri langsung diterapkan ke cache (tanpa baca
+ *   ulang). `fresh` berarti data paling tua beberapa detik, bukan selalu baca.
+ * - Tulis: baris data dan audit log dikirim dalam satu batchUpdate.
+ * - Data lewat 60 detik ditampilkan dulu sambil diperbarui di belakang.
+ * - Kena kuota: dicoba ulang dengan jeda; bacaan biasa memakai cache lama
+ *   bila ada, supaya pengguna tidak terlempar ke login/setup.
  */
 
-const CACHE_TTL_MS = Number(process.env.DB_CACHE_TTL_MS ?? 10_000);
+const CACHE_TTL_MS = Number(process.env.DB_CACHE_TTL_MS ?? 60_000);
+const FRESH_MS = Number(process.env.DB_FRESH_MS ?? 3_000);
+/** Batas umur data lama yang masih boleh ditampilkan sambil diperbarui di belakang. */
+const MAX_STALE_MS = 10 * 60_000;
+/** Jeda setelah kena kuota sebelum mencoba pembaruan latar lagi. */
+const BUSY_COOLDOWN_MS = 20_000;
+/** Tabel besar yang jarang dibaca: tidak ikut diperbarui otomatis. */
+const LAZY = new Set<TableName>(["audit_logs", "api_sync_logs"]);
 
-type Cached = { at: number; rows: Row<TableName>[] };
+/** exact = urutan baris sama dengan di sheet (aman untuk update per indeks baris). */
+type Cached = { at: number; rows: Row<TableName>[]; exact: boolean; wroteAt: number };
+type Waiter = { resolve: (r: Row<TableName>[]) => void; reject: (e: unknown) => void };
 
 // Next.js bisa memuat modul ini lebih dari sekali (bundel server action,
 // halaman, dan route handler). Cache dan kunci disimpan di globalThis supaya
@@ -24,9 +43,19 @@ type Cached = { at: number; rows: Row<TableName>[] };
 const g = globalThis as unknown as {
   __hlDbCache?: Map<TableName, Cached>;
   __hlDbLocks?: Map<string, Promise<unknown>>;
+  __hlDbQueue?: {
+    waiters: Map<TableName, Waiter[]>;
+    inflight: Map<TableName, Promise<Row<TableName>[]>>;
+    timer: ReturnType<typeof setTimeout> | null;
+    busyUntil: number;
+  };
 };
 const cache = (g.__hlDbCache ??= new Map<TableName, Cached>());
+const debug = (msg: string) => {
+  if (process.env.DB_DEBUG) console.info(`[db] ${msg}`);
+};
 const locks = (g.__hlDbLocks ??= new Map<string, Promise<unknown>>());
+const q = (g.__hlDbQueue ??= { waiters: new Map(), inflight: new Map(), timer: null, busyUntil: 0 });
 
 export function nowIso() {
   return new Date().toISOString();
@@ -101,11 +130,112 @@ async function withLock<R>(key: string, fn: () => Promise<R>): Promise<R> {
   }
 }
 
-async function loadFresh<T extends TableName>(table: T): Promise<Row<T>[]> {
-  const raw = await getDriver().read(table);
-  const rows = raw.map((r) => toRow(table, r));
-  cache.set(table, { at: Date.now(), rows: rows as Row<TableName>[] });
+function storeRead(table: TableName, rows: Row<TableName>[], startedAt: number) {
+  const c = cache.get(table);
+  // Bacaan yang dimulai sebelum tulisan terakhir tidak memuat tulisan itu.
+  if (c && c.wroteAt > startedAt) return c.rows;
+  cache.set(table, { at: startedAt, rows, exact: true, wroteAt: c?.wroteAt ?? 0 });
   return rows;
+}
+
+async function flushReads() {
+  q.timer = null;
+  const waiters = new Map<TableName, Waiter[]>(q.waiters);
+  q.waiters.clear();
+  const requested = [...waiters.keys()];
+  const now = Date.now();
+  // Model "snapshot": tabel lain yang belum ada atau hampir kedaluwarsa ikut dibaca di
+  // permintaan yang sama, supaya satu halaman cukup satu panggilan API per menit.
+  const extra = (Object.keys(TABLES) as TableName[]).filter((t) => {
+    if (waiters.has(t) || LAZY.has(t) || q.inflight.has(t)) return false;
+    const c = cache.get(t);
+    return !c || now - c.at > CACHE_TTL_MS / 2;
+  });
+  const tables = [...requested, ...extra];
+  try {
+    debug(`baca ${tables.length} tabel (diminta: ${requested.join(", ")})`);
+    const raw = await withRetry(() => getDriver().readMany(tables), "read");
+    tables.forEach((t, i) => {
+      const rows = storeRead(t, raw[i].map((r) => toRow(t, r)) as Row<TableName>[], now);
+      waiters.get(t)?.forEach((w) => w.resolve(rows));
+    });
+  } catch (e) {
+    if (e instanceof Error && e.name === "DbBusyError") q.busyUntil = Date.now() + BUSY_COOLDOWN_MS;
+    for (const ws of waiters.values()) ws.forEach((w) => w.reject(e));
+  } finally {
+    for (const t of requested) q.inflight.delete(t);
+  }
+}
+
+/** Meminta tabel dibaca; permintaan dalam satu putaran digabung jadi satu panggilan API. */
+function requestRead(table: TableName): Promise<Row<TableName>[]> {
+  const inf = q.inflight.get(table);
+  if (inf) return inf;
+  const p = new Promise<Row<TableName>[]>((resolve, reject) => {
+    const list = q.waiters.get(table) ?? [];
+    list.push({ resolve, reject });
+    q.waiters.set(table, list);
+  });
+  q.inflight.set(table, p);
+  if (!q.timer) q.timer = setTimeout(flushReads, 0);
+  return p;
+}
+
+async function rowsOf<T extends TableName>(table: T, maxAge: number, allowStale: boolean): Promise<Row<T>[]> {
+  const c = cache.get(table);
+  const age = c ? Date.now() - c.at : Infinity;
+  if (c && age < maxAge) return c.rows as Row<T>[];
+  // Data agak lama: tampilkan langsung, perbarui di belakang (pengguna tidak menunggu).
+  if (allowStale && c && age < MAX_STALE_MS) {
+    if (Date.now() > q.busyUntil) requestRead(table).catch(() => undefined);
+    return c.rows as Row<T>[];
+  }
+  try {
+    return (await requestRead(table)) as Row<T>[];
+  } catch (e) {
+    if (allowStale && c) {
+      console.warn(`[db] memakai cache lama untuk ${table}:`, (e as Error)?.message);
+      return c.rows as Row<T>[];
+    }
+    throw e;
+  }
+}
+
+/** Baris dengan urutan persis seperti di sheet, untuk update per indeks. Dipanggil di dalam kunci tabel. */
+async function exactRows<T extends TableName>(table: T): Promise<Row<T>[]> {
+  const c = cache.get(table);
+  if (c && c.exact && Date.now() - c.at < FRESH_MS) return c.rows as Row<T>[];
+  const startedAt = Date.now();
+  debug(`baca ulang ${table} sebelum ubah`);
+  const [raw] = await withRetry(() => getDriver().readMany([table]), "read");
+  const rows = raw.map((r) => toRow(table, r)) as Row<TableName>[];
+  cache.set(table, { at: startedAt, rows, exact: true, wroteAt: c?.wroteAt ?? 0 });
+  return rows as Row<T>[];
+}
+
+type CacheOp = { table: TableName; append?: Row<TableName>[]; updates?: { rowIndex: number; row: Row<TableName> }[] };
+
+/** Satu kali tulis ke Sheets untuk semua operasi + audit, lalu terapkan ke cache. */
+async function commit(ops: CacheOp[], actor: Actor, audits: AuditEntry[]) {
+  const auditRows = auditRowsOf(actor, audits);
+  const all = auditRows.length ? [...ops, { table: "audit_logs" as TableName, append: auditRows }] : ops;
+  const driverOps: WriteOp[] = all.map((op) => ({
+    table: op.table,
+    append: op.append?.map((r) => toCells(op.table, r)),
+    updates: op.updates?.map((u) => ({ rowIndex: u.rowIndex, values: toCells(op.table, u.row) })),
+  }));
+  debug(`tulis ${driverOps.map((o) => `${o.table}+${o.append?.length ?? 0}/~${o.updates?.length ?? 0}`).join(", ")}`);
+  await withRetry(() => getDriver().commit(driverOps), "write");
+  const now = Date.now();
+  for (const op of all) {
+    const c = cache.get(op.table);
+    if (!c) continue;
+    const rows = [...c.rows];
+    for (const u of op.updates ?? []) rows[u.rowIndex] = toRow(op.table, toCells(op.table, u.row)) as Row<TableName>;
+    for (const r of op.append ?? []) rows.push(toRow(op.table, toCells(op.table, r)) as Row<TableName>);
+    // Baris yang ditambahkan mungkin bukan di posisi terakhir sheet (instance lain ikut menulis).
+    cache.set(op.table, { ...c, rows, exact: c.exact && !op.append?.length, wroteAt: now });
+  }
 }
 
 export function invalidate(table?: TableName) {
@@ -118,11 +248,8 @@ export async function all<T extends TableName>(
   table: T,
   opts: { includeDeleted?: boolean; fresh?: boolean } = {},
 ): Promise<Row<T>[]> {
-  const c = cache.get(table);
-  const rows =
-    !opts.fresh && c && Date.now() - c.at < CACHE_TTL_MS
-      ? (c.rows as Row<T>[])
-      : await loadFresh(table);
+  // `fresh` dipakai untuk pengecekan sebelum menulis: tidak boleh memakai cache lama saat gagal.
+  const rows = await rowsOf(table, opts.fresh ? FRESH_MS : CACHE_TTL_MS, !opts.fresh);
   return opts.includeDeleted ? rows : rows.filter((r) => !r.deleted_at);
 }
 
@@ -167,31 +294,27 @@ function newId(table: TableName) {
 
 type AuditEntry = { entitas: TableName; entitas_id: string; aksi: string; before: unknown; after: unknown };
 
-/** Mencatat banyak perubahan dalam satu kali tulis (hemat kuota Sheets API). */
-async function auditMany(actor: Actor, entries: AuditEntry[]) {
+function auditRowsOf(actor: Actor, entries: AuditEntry[]): Row<TableName>[] {
   const list = entries.filter((e) => e.entitas !== "audit_logs" && e.entitas !== "notifications");
-  if (!list.length) return;
   const ts = nowIso();
-  const rows = list.map((e) =>
-    toCells("audit_logs", {
-      id: newId("audit_logs"),
-      created_at: ts,
-      updated_at: "",
-      created_by: actor?.id ?? "system",
-      aktor_id: actor?.id ?? "system",
-      entitas: e.entitas,
-      entitas_id: e.entitas_id,
-      aksi: e.aksi,
-      data_sebelum: e.before ?? null,
-      data_sesudah: e.after ?? null,
-      waktu: ts,
-      ip: actor?.ip ?? "",
-    } as Partial<Row<"audit_logs">>),
+  return list.map(
+    (e) =>
+      ({
+        id: newId("audit_logs"),
+        created_at: ts,
+        updated_at: "",
+        created_by: actor?.id ?? "system",
+        deleted_at: "",
+        aktor_id: actor?.id ?? "system",
+        entitas: e.entitas,
+        entitas_id: e.entitas_id,
+        aksi: e.aksi,
+        data_sebelum: e.before ?? null,
+        data_sesudah: e.after ?? null,
+        waktu: ts,
+        ip: actor?.ip ?? "",
+      }) as unknown as Row<TableName>,
   );
-  await withLock("audit_logs", async () => {
-    await getDriver().append("audit_logs", rows);
-    invalidate("audit_logs");
-  });
 }
 
 function stripSecret(table: TableName, row: unknown) {
@@ -232,11 +355,13 @@ export async function insertMany<T extends TableName>(
         deleted_at: "",
       }) as unknown as Row<T>,
   );
-  await withLock(table, async () => {
-    await getDriver().append(table, rows.map((r) => toCells(table, r)));
-    invalidate(table);
-  });
-  await auditMany(actor, rows.map((r) => ({ entitas: table, entitas_id: r.id, aksi: "buat", before: null, after: stripSecret(table, r) })));
+  await withLock(table, () =>
+    commit(
+      [{ table, append: rows as Row<TableName>[] }],
+      actor,
+      rows.map((r) => ({ entitas: table, entitas_id: r.id, aksi: "buat", before: null, after: stripSecret(table, r) })),
+    ),
+  );
   return rows.map((r) => toRow(table, toCells(table, r)));
 }
 
@@ -255,23 +380,23 @@ export async function updateWhere<T extends TableName>(
   const idSet = new Set(ids);
   const changes: { before: Row<T>; after: Row<T> }[] = [];
   await withLock(table, async () => {
-    const rows = await loadFresh(table);
-    const updates: { rowIndex: number; values: Cell[] }[] = [];
+    const rows = await exactRows(table);
+    const updates: { rowIndex: number; row: Row<TableName> }[] = [];
     rows.forEach((row, rowIndex) => {
       if (!idSet.has(row.id)) return;
       const patch = fn(row);
       if (!patch) return;
       const after = { ...row, ...patch, id: row.id, updated_at: nowIso() } as Row<T>;
-      updates.push({ rowIndex, values: toCells(table, after) });
+      updates.push({ rowIndex, row: after as Row<TableName> });
       changes.push({ before: row, after });
     });
-    await getDriver().update(table, updates);
-    invalidate(table);
+    if (!updates.length) return;
+    await commit(
+      [{ table, updates }],
+      actor,
+      changes.map((c) => ({ entitas: table, entitas_id: c.after.id, aksi, before: stripSecret(table, c.before), after: stripSecret(table, c.after) })),
+    );
   });
-  await auditMany(
-    actor,
-    changes.map((c) => ({ entitas: table, entitas_id: c.after.id, aksi, before: stripSecret(table, c.before), after: stripSecret(table, c.after) })),
-  );
   return changes.map((c) => c.after);
 }
 

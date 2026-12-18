@@ -1,10 +1,11 @@
 import "server-only";
 import { encrypt } from "../crypto";
 import * as XLSX from "xlsx";
-import { all, insert, update, Actor, Row } from "../db";
+import { all, insert, insertMany, updateWhere, Actor, NewRow, Row } from "../db";
+import { randomUUID } from "crypto";
 import { normalizeWa, hashPassword } from "../auth";
 import { ROLE_CODES, RoleCode, SessionUser, can, hasRole } from "../rbac";
-import { syncAccess, upsertProfile, validEmail, validWa } from "./master";
+import { validEmail, validWa } from "./master";
 
 /**
  * Impor Excel massal (akun + profil, produk). Semua baris divalidasi dulu;
@@ -104,6 +105,10 @@ export type ImportResult = { total: number; berhasil: number; gagal: number; err
 const yes = (v: string) => /^(ya|y|yes|true|1)$/i.test(v.trim());
 const split = (v: string) => v.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
 
+function newUserId() {
+  return `u_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+}
+
 export async function runImport(u: SessionUser, kind: ImportKind, buf: Buffer, fileName: string, dryRun: boolean, actor: Actor): Promise<ImportResult> {
   if (kind === "akun" && !can(u, "master", "K")) throw new Error("Hanya Super Admin yang bisa mengimpor akun.");
   if (kind === "produk" && !can(u, "master", "K") && !hasRole(u, "brand_approval")) throw new Error("Anda tidak punya akses impor produk.");
@@ -164,25 +169,35 @@ export async function runImport(u: SessionUser, kind: ImportKind, buf: Buffer, f
     });
 
     if (!dryRun) {
+      // Semua akun ditulis per tabel sekaligus (bukan per orang), supaya impor
+      // puluhan akun tidak menghabiskan kuota tulis Google Sheets.
+      const roles = await all("roles", { fresh: true });
+      const userRows: NewRow<"users">[] = [];
+      const roleRows: NewRow<"user_roles">[] = [];
+      const accessRows: NewRow<"user_brand_access">[] = [];
+      const profileRows: NewRow<"worker_profiles">[] = [];
       for (const v of valid) {
         const r = v.r;
-        const user = await insert(
-          "users",
-          {
-            nama_lengkap: r.nama_lengkap,
-            nama_panggilan: r.nama_panggilan || r.nama_lengkap.split(" ")[0],
-            no_wa: v.wa,
-            email: v.email,
-            password_hash: r.password ? await hashPassword(r.password) : "",
-            status: r.status || "aktif",
-          },
-          actor,
-        );
+        const id = newUserId();
+        userRows.push({
+          id,
+          nama_lengkap: r.nama_lengkap,
+          nama_panggilan: r.nama_panggilan || r.nama_lengkap.split(" ")[0],
+          no_wa: v.wa,
+          email: v.email,
+          password_hash: r.password ? await hashPassword(r.password) : "",
+          status: r.status || "aktif",
+        });
+        for (const code of new Set(v.roles)) {
+          const role = roles.find((x) => x.kode === code);
+          if (role) roleRows.push({ user_id: id, role_id: role.id });
+        }
         const boleh = r.boleh_dijadwalkan ? yes(r.boleh_dijadwalkan) : true;
-        await syncAccess(user.id, v.roles, v.brandIds, boleh ? v.brandIds : [], actor);
+        for (const b of new Set(v.brandIds)) accessRows.push({ user_id: id, brand_id: b, boleh_dijadwalkan: boleh });
         const isWorker = v.roles.some((x) => /^(host|op)_/.test(x));
         if (isWorker || r.jenis) {
-          const profile: Partial<Row<"worker_profiles">> = {
+          profileRows.push({
+            user_id: id,
             jenis: (r.jenis || (v.roles.some((x) => x.startsWith("op_")) && !v.roles.some((x) => x.startsWith("host_")) ? "op" : "host")).toLowerCase(),
             status_kerja: (r.status_kerja || (v.roles.some((x) => x.endsWith("_inhouse")) ? "inhouse" : "freelance")).toLowerCase(),
             jenis_kelamin: (r.jenis_kelamin ?? "").toUpperCase(),
@@ -193,11 +208,14 @@ export async function runImport(u: SessionUser, kind: ImportKind, buf: Buffer, f
             nama_rekening: r.nama_rekening ?? "",
             npwp: encrypt(r.npwp ?? ""),
             kontak_darurat: r.kontak_darurat ?? "",
-          };
-          await upsertProfile(user.id, profile, actor);
+          });
         }
-        berhasil++;
       }
+      await insertMany("users", userRows, actor);
+      await insertMany("user_roles", roleRows, actor);
+      await insertMany("user_brand_access", accessRows, actor);
+      await insertMany("worker_profiles", profileRows, actor);
+      berhasil = userRows.length;
     } else berhasil = valid.length;
   } else {
     const products = await all("products", { fresh: true });
@@ -228,15 +246,25 @@ export async function runImport(u: SessionUser, kind: ImportKind, buf: Buffer, f
       }
     });
     if (!dryRun) {
-      for (const v of valid) {
-        if (v.existing) {
-          await update("products", v.existing.id, { nama: v.nama, harga_min: v.min, harga_max: v.max, aktif: true }, actor);
-          diperbarui++;
-        } else {
-          await insert("products", { brand_id: v.brandId, sku: v.sku, nama: v.nama, harga_min: v.min, harga_max: v.max, aktif: true }, actor);
-        }
-        berhasil++;
+      const ubah = new Map(valid.filter((v) => v.existing).map((v) => [v.existing!.id, v]));
+      if (ubah.size) {
+        await updateWhere(
+          "products",
+          [...ubah.keys()],
+          (cur) => {
+            const v = ubah.get(cur.id);
+            return v ? { nama: v.nama, harga_min: v.min, harga_max: v.max, aktif: true } : null;
+          },
+          actor,
+        );
       }
+      await insertMany(
+        "products",
+        valid.filter((v) => !v.existing).map((v) => ({ brand_id: v.brandId, sku: v.sku, nama: v.nama, harga_min: v.min, harga_max: v.max, aktif: true })),
+        actor,
+      );
+      diperbarui = ubah.size;
+      berhasil = valid.length;
     } else {
       berhasil = valid.length;
       diperbarui = valid.filter((v) => v.existing).length;

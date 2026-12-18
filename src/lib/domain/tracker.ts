@@ -1,5 +1,5 @@
 import "server-only";
-import { all, find, insert, insertMany, nowIso, Row, RuleError, serialize, update, where, Actor } from "../db";
+import { all, find, insert, insertMany, nowIso, Row, RuleError, serialize, update, updateWhere, where, Actor } from "../db";
 import { SessionUser, hasRole, isOpOnly } from "../rbac";
 import { getSettings } from "../settings";
 import { notify, usersWithRole } from "../notify";
@@ -347,7 +347,7 @@ export async function saveReport(u: SessionUser, actor: Actor, sessionId: string
 
     // Produk terlaris
     const oldProducts = await where("live_report_products", (p) => p.report_id === report.id, { fresh: true });
-    for (const p of oldProducts) await update("live_report_products", p.id, { deleted_at: nowIso() }, actor, "hapus");
+    if (oldProducts.length) await updateWhere("live_report_products", oldProducts.map((p) => p.id), () => ({ deleted_at: nowIso() }), actor, "hapus");
     await insertMany(
       "live_report_products",
       input.products

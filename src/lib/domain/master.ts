@@ -1,5 +1,5 @@
 import "server-only";
-import { all, insert, update, softDelete, where, Row, TableName, RuleError, Actor } from "../db";
+import { all, insert, insertMany, update, updateWhere, softDelete, where, nowIso, Row, TableName, RuleError, Actor } from "../db";
 import { ROLE_CODES, RoleCode, SessionUser, can, hasRole } from "../rbac";
 import { normalizeWa, hashPassword } from "../auth";
 import { DEFAULT_TEMPLATES } from "../notify";
@@ -442,17 +442,23 @@ export async function syncAccess(userId: string, roleCodes: RoleCode[], brands: 
   const [roles, userRoles, access] = await Promise.all([all("roles", { fresh: true }), all("user_roles", { fresh: true }), all("user_brand_access", { fresh: true })]);
   const wantRoleIds = roleCodes.map((c) => roles.find((r) => r.kode === c)?.id).filter(Boolean) as string[];
   const current = userRoles.filter((ur) => ur.user_id === userId);
-  for (const rid of wantRoleIds) if (!current.some((c) => c.role_id === rid)) await insert("user_roles", { user_id: userId, role_id: rid }, actor);
-  for (const c of current) if (!wantRoleIds.includes(c.role_id)) await softDelete("user_roles", c.id, actor);
+  // Perubahan dikumpulkan lalu ditulis per tabel (hemat kuota Sheets).
+  await insertMany("user_roles", wantRoleIds.filter((rid) => !current.some((c) => c.role_id === rid)).map((rid) => ({ user_id: userId, role_id: rid })), actor);
+  const lepas = current.filter((c) => !wantRoleIds.includes(c.role_id)).map((c) => c.id);
+  if (lepas.length) await updateWhere("user_roles", lepas, () => ({ deleted_at: nowIso() }), actor, "hapus");
 
   const curAccess = access.filter((a) => a.user_id === userId);
-  for (const b of brands) {
-    const ex = curAccess.find((a) => a.brand_id === b);
-    const boleh = jadwalBrands.includes(b);
-    if (!ex) await insert("user_brand_access", { user_id: userId, brand_id: b, boleh_dijadwalkan: boleh }, actor);
-    else if (ex.boleh_dijadwalkan !== boleh) await update("user_brand_access", ex.id, { boleh_dijadwalkan: boleh }, actor);
+  await insertMany(
+    "user_brand_access",
+    brands.filter((b) => !curAccess.some((a) => a.brand_id === b)).map((b) => ({ user_id: userId, brand_id: b, boleh_dijadwalkan: jadwalBrands.includes(b) })),
+    actor,
+  );
+  const ubah = new Map<string, Partial<Row<"user_brand_access">>>();
+  for (const a of curAccess) {
+    if (!brands.includes(a.brand_id)) ubah.set(a.id, { deleted_at: nowIso() });
+    else if (a.boleh_dijadwalkan !== jadwalBrands.includes(a.brand_id)) ubah.set(a.id, { boleh_dijadwalkan: jadwalBrands.includes(a.brand_id) });
   }
-  for (const a of curAccess) if (!brands.includes(a.brand_id)) await softDelete("user_brand_access", a.id, actor);
+  if (ubah.size) await updateWhere("user_brand_access", [...ubah.keys()], (r) => ubah.get(r.id) ?? null, actor);
 }
 
 export async function upsertProfile(userId: string, profile: Partial<Row<"worker_profiles">>, actor: Actor) {
