@@ -507,6 +507,50 @@ export async function setEmptyDecision(sessionId: string, keputusan: string, ala
   return r;
 }
 
+/**
+ * Memberi keputusan yang sama untuk semua slot kosong yang belum diputuskan di
+ * satu minggu (supaya koordinator tidak perlu membuka slot satu per satu).
+ * Notifikasi dikirim sekali berupa ringkasan, bukan per slot.
+ */
+export async function setEmptyDecisionMany(weekId: string, keputusan: string, alasan: string, actor: Actor) {
+  if (!(keputusan in KEPUTUSAN_SLOT)) throw new RuleError("Keputusan tidak dikenal.");
+  if (keputusan === "dikosongkan" && !alasan.trim()) throw new RuleError("Alasan wajib diisi untuk slot yang dikosongkan.");
+  const week = await findOrThrow("schedule_weeks", weekId);
+  const ids = (await weekIssues(weekId)).kosongTanpaKeputusan.map((s) => s.id);
+  if (!ids.length) return 0;
+  const changed = await updateWhere(
+    "live_sessions",
+    ids,
+    (s) => (s.status === "kosong" && !s.keputusan_slot_kosong ? { keputusan_slot_kosong: keputusan, alasan_kosong: alasan, disetujui_brand_oleh: "" } : null),
+    actor,
+    "keputusan_slot",
+  );
+  const L = await loadLookups();
+  const label = `${changed.length} slot ${L.brandName(week.brand_id)} minggu ${fmtDate(week.tgl_mulai_minggu)}`;
+  const link = `/jadwal?brand=${week.brand_id}&minggu=${week.tgl_mulai_minggu}`;
+  if (keputusan === "dikosongkan") {
+    await notify(await usersWithRole("brand_approval", week.brand_id), "approval_menunggu", { dokumen: `${label} diputuskan dikosongkan (${alasan})` }, { link });
+  } else if (keputusan === "cari_freelance") {
+    const fl = [...(await usersWithRole("host_freelance")), ...(await usersWithRole("op_freelance"))];
+    await notify(fl, "slot_ditawarkan", { sesi: label }, { link: "/saya/jadwal" });
+  }
+  return changed.length;
+}
+
+/** Brand Approval menyetujui semua slot "dikosongkan" di satu minggu sekaligus. */
+export async function approveEmptyMany(weekId: string, actor: Actor) {
+  const ids = (await weekIssues(weekId)).dikosongkanBelumDisetujui.map((s) => s.id);
+  if (!ids.length) return 0;
+  const changed = await updateWhere(
+    "live_sessions",
+    ids,
+    (s) => (s.keputusan_slot_kosong === "dikosongkan" && !s.disetujui_brand_oleh ? { disetujui_brand_oleh: actor?.id ?? "" } : null),
+    actor,
+    "setujui_slot_kosong",
+  );
+  return changed.length;
+}
+
 export async function approveEmptySlot(sessionId: string, actor: Actor) {
   const s = await findOrThrow("live_sessions", sessionId);
   if (s.keputusan_slot_kosong !== "dikosongkan") throw new RuleError("Slot ini tidak diputuskan untuk dikosongkan.");

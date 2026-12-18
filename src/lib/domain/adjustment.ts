@@ -174,6 +174,12 @@ export async function createAdjustment(u: SessionUser, input: NewAdjustment, act
   if (["tambah_jam", "kurangi_jam", "tarif_khusus"].includes(input.jenis) && !input.assignment_id && !input.membatalkan_id) {
     throw new RuleError("Pilih sesi (penugasan) yang terkait");
   }
+  if (["tambah_jam", "kurangi_jam", "tarif_khusus"].includes(input.jenis) && input.assignment_id) {
+    const asg = await find("session_assignments", input.assignment_id);
+    if (!asg || asg.user_id !== input.user_id) throw new RuleError("Sesi yang dipilih bukan milik orang ini");
+    // Penugasan yang dibatalkan/diganti tidak dibayar, jadi jamnya tidak bisa ditambah atau dikoreksi.
+    if (["batal", "diganti"].includes(asg.status)) throw new RuleError(`Penugasan ini berstatus ${asg.status}; pilih sesi yang benar-benar dijalani`);
+  }
   if (input.jenis === "koreksi_tracker") {
     if (!input.report_id) throw new RuleError("Pilih laporan sesi yang dikoreksi");
     if (!input.data?.perubahan || !Object.keys(input.data.perubahan).length) throw new RuleError("Isi minimal satu perubahan angka");

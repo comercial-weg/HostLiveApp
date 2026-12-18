@@ -6,7 +6,7 @@ import { canSeeBrand, hasRole } from "@/lib/rbac";
 import { ActionResult, numOrNull, safe, str } from "@/lib/action";
 import {
   addSession, approveEmptySlot, approveWeek, assign, cancelSession, copyPreviousWeek, exceptViolation, generateWeekDraft,
-  offerOpenSlot, publishWeek, reviseWeek, setEmptyDecision, submitWeek, unassign,
+  offerOpenSlot, publishWeek, reviseWeek, setEmptyDecision, submitWeek, unassign, setEmptyDecisionMany, approveEmptyMany,
 } from "@/lib/domain/schedule";
 
 async function manager(brandId?: string) {
@@ -123,4 +123,18 @@ export const cancelSessionAction = safe(async (_p: ActionResult | null, fd: Form
   if (!str(fd, "alasan")) return { ok: false, error: "Alasan pembatalan wajib diisi." };
   await cancelSession(s.id, str(fd, "alasan"), await actorOf(u));
   return done("Slot dibatalkan.");
+});
+
+export const decisionManyAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const week = await findOrThrow("schedule_weeks", str(fd, "week_id"));
+  const u = await manager(week.brand_id);
+  const n = await setEmptyDecisionMany(week.id, str(fd, "keputusan"), str(fd, "alasan"), await actorOf(u));
+  return done(n ? `Keputusan tersimpan untuk ${n} slot kosong.` : "Tidak ada slot kosong yang belum diputuskan.");
+});
+
+export const approveEmptyManyAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const week = await findOrThrow("schedule_weeks", str(fd, "week_id"));
+  const u = await brandApprover(week.brand_id);
+  const n = await approveEmptyMany(week.id, await actorOf(u));
+  return done(`${n} slot kosong disetujui.`);
 });

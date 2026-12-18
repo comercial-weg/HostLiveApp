@@ -8,7 +8,7 @@ import { KEPUTUSAN_SLOT, findWeek, isActiveAssignment, weekIssues } from "@/lib/
 import { addDays, fmtDate, fmtDateTime, fmtRange, mondayOf, namaHari, todayWib } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, StatusBadge, btn, input, cx } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
-import { addSessionAction, generateAction, weekAction } from "./actions";
+import { addSessionAction, approveEmptyManyAction, decisionManyAction, generateAction, weekAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +113,23 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
               {issues.dikosongkanBelumDisetujui.length > 0 && <li>{issues.dikosongkanBelumDisetujui.length} slot &quot;dikosongkan&quot; menunggu persetujuan Brand Approval</li>}
               {issues.pelanggaranTerbuka.length > 0 && <li>{issues.pelanggaranTerbuka.length} pelanggaran aturan belum diberi alasan pengecualian</li>}
             </ul>
+          )}
+          {editable && issues.kosongTanpaKeputusan.length > 0 && (
+            <Form action={decisionManyAction} className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-sm">
+              <input type="hidden" name="week_id" value={week.id} />
+              <span className="text-slate-600">Semua {issues.kosongTanpaKeputusan.length} slot kosong:</span>
+              <select name="keputusan" className={input + " w-auto"} defaultValue="cari_freelance">
+                {Object.entries(KEPUTUSAN_SLOT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+              <input name="alasan" placeholder="Alasan (wajib jika dikosongkan)" className={input + " w-56"} />
+              <Submit kind="secondary">Terapkan</Submit>
+            </Form>
+          )}
+          {canApprove && issues.dikosongkanBelumDisetujui.length > 0 && (
+            <Form action={approveEmptyManyAction} className="mt-3 border-t border-slate-100 pt-3">
+              <input type="hidden" name="week_id" value={week.id} />
+              <Submit kind="secondary">Setujui {issues.dikosongkanBelumDisetujui.length} slot yang dikosongkan</Submit>
+            </Form>
           )}
         </Card>
         <div className="flex flex-wrap items-start gap-2">
