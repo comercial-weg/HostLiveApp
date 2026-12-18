@@ -164,7 +164,9 @@ export async function runImport(u: SessionUser, kind: ImportKind, buf: Buffer, f
       if (r.status_kerja && !["freelance", "inhouse"].includes(r.status_kerja.toLowerCase())) pesan.push(`status_kerja "${r.status_kerja}" harus freelance/inhouse`);
       if (r.jenis_kelamin && !["L", "P"].includes(r.jenis_kelamin.toUpperCase())) pesan.push("jenis_kelamin harus L/P");
       if (r.tanggal_lahir && !/^\d{4}-\d{2}-\d{2}$/.test(r.tanggal_lahir)) pesan.push("tanggal_lahir harus YYYY-MM-DD");
-      if (pesan.length) errors.push({ baris: i + 2, pesan, data: r });
+      // Password dan data rekening tidak ditampilkan ulang di tabel galat.
+      const tampil = { ...r, ...(r.password ? { password: "••••" } : {}), ...(r.no_rekening ? { no_rekening: "••••" } : {}), ...(r.npwp ? { npwp: "••••" } : {}) };
+      if (pesan.length) errors.push({ baris: i + 2, pesan, data: tampil });
       else valid.push({ r, wa, email, roles, brandIds });
     });
 
