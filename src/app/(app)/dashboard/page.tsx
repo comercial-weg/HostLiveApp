@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { fmtDate } from "@/lib/time";
 import { Ikon } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
@@ -58,7 +59,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
     <div className="space-y-4">
       <PageHeader
         title="Dashboard"
-        desc={`Periode ${f.from} s.d. ${f.to} · dibanding ${prevF.from} s.d. ${prevF.to}. Hanya laporan terverifikasi.`}
+        desc={`Periode ${fmtDate(f.from)} – ${fmtDate(f.to)} · dibanding ${fmtDate(prevF.from)} – ${fmtDate(prevF.to)}. Hanya laporan terverifikasi.`}
         actions={
           <>
             <a className={btn.secondary} href={`/api/analytics/orang?${filterQuery(f)}`}>Ekspor Excel per orang</a>

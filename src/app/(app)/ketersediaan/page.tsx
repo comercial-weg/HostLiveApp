@@ -33,32 +33,30 @@ export default async function KetersediaanPage({ searchParams }: { searchParams:
       <Card>
         <Form action={saveAvailabilityAction}>
           <input type="hidden" name="minggu" value={monday} />
-          <div className="-mx-4 overflow-x-auto sm:mx-0">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-slate-500">
-                  <th className="px-2 py-2">Hari</th>
-                  {AVAIL_BLOCKS.map(([a, b]) => <th key={a} className="px-2 py-2 whitespace-nowrap">{a}–{b}</th>)}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {days.map((d) => (
-                  <tr key={d}>
-                    <td className="px-2 py-2 whitespace-nowrap font-medium">{namaHari(new Date(d + "T00:00:00Z").getUTCDay())}<div className="text-xs font-normal text-slate-500">{fmtDate(d)}</div></td>
-                    {AVAIL_BLOCKS.map((_, b) => (
-                      <td key={b} className="px-1 py-1">
-                        <select name={`p_${d}_${b}`} defaultValue={val(d, b)} className="w-full rounded-md border border-slate-300 bg-white px-1 py-1.5 text-xs">
-                          <option value="">–</option>
-                          <option value="bisa">Bisa</option>
-                          <option value="lebih_suka">Lebih suka</option>
-                          <option value="tidak">Tidak bisa</option>
-                        </select>
-                      </td>
-                    ))}
-                  </tr>
+          <div className="hidden grid-cols-[7rem_repeat(var(--n),minmax(0,1fr))] gap-2 px-1 pb-2 text-xs font-medium text-slate-500 sm:grid" style={{ ["--n" as string]: AVAIL_BLOCKS.length }}>
+            <span>Hari</span>
+            {AVAIL_BLOCKS.map(([a, b]) => <span key={a} className="whitespace-nowrap">{a}–{b}</span>)}
+          </div>
+          <div className="divide-y divide-slate-100">
+            {days.map((d) => (
+              <div key={d} className="grid grid-cols-2 gap-2 py-2 sm:grid-cols-[7rem_repeat(var(--n),minmax(0,1fr))] sm:items-center" style={{ ["--n" as string]: AVAIL_BLOCKS.length }}>
+                <div className="col-span-2 text-sm font-medium sm:col-span-1">
+                  {namaHari(new Date(d + "T00:00:00Z").getUTCDay())}
+                  <span className="ml-1 text-xs font-normal text-slate-500 sm:ml-0 sm:block">{fmtDate(d)}</span>
+                </div>
+                {AVAIL_BLOCKS.map(([a, z], b) => (
+                  <label key={b} className="block">
+                    <span className="mb-0.5 block text-[11px] text-slate-500 sm:hidden">{a}–{z}</span>
+                    <select name={`p_${d}_${b}`} defaultValue={val(d, b)} aria-label={`${fmtDate(d)} ${a}–${z}`} className="w-full rounded-md border border-slate-300 bg-white px-1 py-1.5 text-xs">
+                      <option value="">–</option>
+                      <option value="bisa">Bisa</option>
+                      <option value="lebih_suka">Lebih suka</option>
+                      <option value="tidak">Tidak bisa</option>
+                    </select>
+                  </label>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            ))}
           </div>
           <div className="mt-3"><Submit>Simpan ketersediaan</Submit></div>
         </Form>

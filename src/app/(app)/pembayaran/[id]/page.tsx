@@ -226,7 +226,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                   <Td>{r.brand}</Td>
                   <Td>{r.peran}</Td>
                   <Td>{JENIS_JAM_LABEL[r.jenis_jam] ?? r.jenis_jam}</Td>
-                  <Td>{r.jenis_jam === "transport" ? `${num(r.jam)} hari` : `${num(r.jam, 2)} jam`}</Td>
+                  <Td className="whitespace-nowrap">{r.jenis_jam === "transport" ? `${num(r.jam)} hari` : `${num(r.jam, 2)} jam`}</Td>
                   <Td>{r.tarif ? rupiah(r.tarif) : "-"}</Td>
                   <Td>{rupiah(r.nominal)}</Td>
                   <Td className="text-xs text-slate-500">{r.notes}</Td>
@@ -234,7 +234,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                   <Td>{i === 0 && <a className="text-xs text-indigo-700 hover:underline" href={`/api/payment/slip/${p.id}/${uid}`} target="_blank">Slip</a>}</Td>
                 </tr>
               )),
-              <tr key={`${uid}-total`} className="bg-slate-50">
+              list.length > 1 && <tr key={`${uid}-total`} className="bg-slate-50">
                 <Td className="text-xs text-slate-500" >Subtotal</Td><Td /><Td /><Td /><Td /><Td />
                 <Td><b>{rupiah(list.reduce((a, r) => a + r.nominal, 0))}</b></Td><Td /><Td /><Td />
               </tr>,

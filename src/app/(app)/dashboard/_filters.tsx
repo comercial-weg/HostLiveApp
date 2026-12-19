@@ -8,7 +8,7 @@ export function FilterBar({ f, L, brandIds, action = "/dashboard", showPeople = 
   const brands = L.brands.filter((b) => brandIds === "all" || brandIds.includes(b.id));
   const people = L.users.filter((u) => L.profile.has(u.id) || L.rolesOf(u.id).some((r) => r.startsWith("host_") || r.startsWith("op_")));
   return (
-    <form action={action} className="no-print mb-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs sm:grid-cols-4 lg:grid-cols-9">
+    <form action={action} className="no-print mb-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs sm:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-9">
       {Object.entries(extra ?? {}).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <label>Dari<input type="date" name="from" defaultValue={f.from} className={input} /></label>
       <label>Sampai<input type="date" name="to" defaultValue={f.to} className={input} /></label>

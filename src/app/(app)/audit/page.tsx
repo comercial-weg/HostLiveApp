@@ -12,6 +12,7 @@ const SKIP = new Set(["updated_at", "created_at"]);
 
 function short(v: unknown) {
   if (v === null || v === undefined || v === "") return "∅";
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return fmtDateTime(v);
   const s = typeof v === "string" ? v : JSON.stringify(v);
   return s.length > 60 ? s.slice(0, 60) + "…" : s;
 }

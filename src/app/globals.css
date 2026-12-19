@@ -13,3 +13,23 @@ body {
     display: none !important;
   }
 }
+
+/* Tombol pilih file yang konsisten di semua form unggah */
+input[type="file"] {
+  font-size: 0.875rem;
+  color: #475569;
+  max-width: 100%;
+}
+input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  background: #fff;
+  padding: 0.4rem 0.75rem;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+}
+input[type="file"]::file-selector-button:hover {
+  background: #f8fafc;
+}

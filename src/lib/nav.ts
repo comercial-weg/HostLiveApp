@@ -46,7 +46,7 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
       group: "Fee & Pembayaran",
       items: [
         hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr", "signatory", "brand_approval") && { href: "/pembayaran", label: "Pembayaran", icon: "pembayaran" },
-        hasRole(u, "host_freelance", "op_freelance", "host_inhouse", "op_inhouse") && { href: "/saya/fee", label: hasRole(u, "host_freelance") ? "Fee Saya" : "Pembayaran Saya", icon: "fee", mobile: true },
+        hasRole(u, "host_freelance", "op_freelance", "host_inhouse", "op_inhouse") && { href: "/saya/fee", label: "Fee Saya", icon: "fee", mobile: true },
       ],
     },
     {

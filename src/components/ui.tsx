@@ -19,7 +19,7 @@ export function PageHeader({ title, desc, actions }: { title: string; desc?: Rea
 
 export function Card({ title, children, className, actions }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
   return (
-    <section className={cx("rounded-xl border border-slate-200 bg-white p-4 shadow-sm", className)}>
+    <section className={cx("min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm", className)}>
       {(title || actions) && (
         <div className="mb-3 flex items-center justify-between gap-2">
           {title && <h2 className="text-sm font-semibold text-slate-800">{title}</h2>}
@@ -62,6 +62,7 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: boolean }) {
+  if (empty) return <p className="py-4 text-center text-sm text-slate-400">Belum ada data</p>;
   return (
     <div className="-mx-4 overflow-x-auto sm:mx-0">
       <table className="min-w-full text-sm">
@@ -120,13 +121,13 @@ export function LinkBtn({ href, children, kind = "secondary" }: { href: string; 
 
 export function Stat({ label, value, sub, href, icon }: { label: string; value: ReactNode; sub?: ReactNode; href?: string; icon?: ReactNode }) {
   const body = (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex items-center gap-1.5 text-xs text-slate-500">{icon}{label}</div>
-      <div className="mt-1 text-2xl font-semibold text-slate-900">{value}</div>
+      <div className="mt-1 break-words text-xl font-semibold tabular-nums text-slate-900 sm:text-2xl">{value}</div>
       {sub && <div className="mt-1 text-xs text-slate-500">{sub}</div>}
     </div>
   );
-  return href ? <Link prefetch={false} href={href} className="block hover:opacity-90">{body}</Link> : body;
+  return href ? <Link prefetch={false} href={href} className="block min-w-0 hover:opacity-90">{body}</Link> : body;
 }
 
 export function Alert({ children, tone = "amber" }: { children: ReactNode; tone?: "amber" | "red" | "green" | "blue" }) {
