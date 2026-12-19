@@ -714,6 +714,10 @@ export async function openSlotsFor(userId: string) {
 }
 
 export async function takeOpenSlot(sessionId: string, peran: "host" | "op", userId: string) {
+  // Hanya slot yang memang ditawarkan ke user ini (freelance, masih butuh orang,
+  // belum mulai, tidak "dikosongkan") yang boleh diambil.
+  const offered = (await openSlotsFor(userId)).some((o) => o.session.id === sessionId && o.peran === peran);
+  if (!offered) throw new RuleError("Slot ini tidak tersedia untuk Anda ambil (sudah terisi, sudah lewat, atau bukan untuk peran Anda).");
   const res = await assign(sessionId, userId, peran, { id: userId }, { status: "dijadwalkan" });
   const s = await findOrThrow("live_sessions", sessionId);
   const L = await loadLookups();

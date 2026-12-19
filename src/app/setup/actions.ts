@@ -6,9 +6,14 @@ import { hashPassword, login, normalizeWa } from "@/lib/auth";
 import { ActionResult, safe, str } from "@/lib/action";
 
 export const setupAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  if (process.env.VERCEL && !process.env.SETUP_TOKEN) {
+    return { ok: false, error: "SETUP_TOKEN belum diisi di Environment Variables Vercel." };
+  }
   if (process.env.SETUP_TOKEN && str(fd, "token") !== process.env.SETUP_TOKEN) {
     return { ok: false, error: "Kode setup salah." };
   }
+  // Cek dulu sebelum menulis skema, supaya /setup yang sudah selesai tidak menghabiskan kuota.
+  if (!(await needsSetup().catch(() => true))) return { ok: false, error: "Setup sudah pernah dilakukan." };
   await bootstrap();
   if (!(await needsSetup())) return { ok: false, error: "Setup sudah pernah dilakukan." };
   const password = str(fd, "password");

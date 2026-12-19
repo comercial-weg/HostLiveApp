@@ -3,7 +3,7 @@ import { currentUser } from "@/lib/auth";
 import { Pdf, nextDocNumber, pdfResponse, rp, terbilang } from "@/lib/pdf";
 import { fmtDate, fmtRange, todayWib } from "@/lib/time";
 import { canSeeBrand, hasRole } from "@/lib/rbac";
-import { JENIS_JAM_LABEL, cleanKeterangan, itemMeta, latestRequests, loadCtx } from "@/lib/domain/payment";
+import { JENIS_JAM_LABEL, cleanKeterangan, isBrandApprovalOnly, isHostFeeItem, itemMeta, latestRequests, loadCtx } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
 import { HttpError, handle } from "../../../_lib";
 
@@ -21,6 +21,8 @@ export function GET(_req: Request, ctx: { params: Promise<{ periodId: string; us
       // Pengelola: OP tanpa peran pengelola tidak pernah sampai sini (bukan PAYMENT_ROLES).
       if (!hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr", "brand_approval")) throw new HttpError(403, "Tidak punya akses");
       if (u.brandIds !== "all") its = its.filter((i) => canSeeBrand(u, itemMeta(i, c, p).brand_id));
+      // Brand Approval hanya fee host freelance, bukan slip OP atau lembur in-house.
+      if (isBrandApprovalOnly(u)) its = its.filter((i) => isHostFeeItem(i, c, p));
     }
     if (!its.length) throw new HttpError(404, "Tidak ada item pembayaran untuk orang ini di periode ini");
     const key = `${p.id}:${userId}`;

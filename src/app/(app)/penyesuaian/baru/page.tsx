@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
-import { canSeeBrand, hasRole, ownOnly } from "@/lib/rbac";
+import { canSeeBrand, hasRole, isHostOrOp, ownOnly } from "@/lib/rbac";
 import { addDays, fmtDate, fmtRange, todayWib } from "@/lib/time";
 import { Alert, Card, Field, PageHeader, btn, input } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
@@ -31,7 +31,16 @@ export default async function BaruPage({ searchParams }: { searchParams: Promise
   const u = await requireUser("adjustment");
   const sp = await searchParams;
   const L = await loadLookups();
-  const own = ownOnly(u, "adjustment") || !hasRole(u, "super_admin", "manager", "koordinator", "brand_approval", "hr");
+  // Finance & HR hanya melihat catatan (matriks PRD), tidak membuat.
+  if (!hasRole(u, "super_admin", "manager", "koordinator", "brand_approval") && !isHostOrOp(u)) {
+    return (
+      <div>
+        <PageHeader title="Buat catatan manual" />
+        <Alert>Peran Anda hanya bisa melihat catatan manual. Catatan dibuat oleh Host/OP, Koordinator, Manager, atau Brand Approval.</Alert>
+      </div>
+    );
+  }
+  const own = ownOnly(u, "adjustment") || !hasRole(u, "super_admin", "manager", "koordinator", "brand_approval");
   const [assignments, sessions, reports, periods] = await Promise.all([all("session_assignments"), all("live_sessions"), all("live_reports"), all("payment_periods")]);
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
 

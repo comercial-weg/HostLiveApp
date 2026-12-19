@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SesiPage() {
   const u = await requireUser("absensi", "I");
-  const [L, sessions, assignments, logs, reports, checklists, st] = await Promise.all([
+  const [L, sessions, assignments, logs, reports, checklists, st, weeks] = await Promise.all([
     loadLookups(),
     all("live_sessions"),
     all("session_assignments"),
@@ -20,14 +20,17 @@ export default async function SesiPage() {
     all("live_reports"),
     all("prelive_checklists"),
     getSettings(),
+    all("schedule_weeks"),
   ]);
+  // Hanya jadwal yang sudah terbit yang dipakai untuk absen.
+  const published = new Set(weeks.filter((w) => w.status === "terbit").map((w) => w.id));
   const today = todayWib();
   const sMap = new Map(sessions.map((s) => [s.id, s]));
   const now = Date.now();
   const mine = assignments
     .filter((a) => a.user_id === u.id && isActiveAssignment(a))
     .map((a) => ({ a, s: sMap.get(a.session_id)! }))
-    .filter(({ s }) => s && s.status !== "batal" && s.tanggal >= addDays(today, -1) && s.tanggal <= addDays(today, 2))
+    .filter(({ s }) => s && published.has(s.week_id) && s.status !== "batal" && s.tanggal >= addDays(today, -1) && s.tanggal <= addDays(today, 2))
     .filter(({ s, a }) => {
       // Sesi kemarin hanya tampil jika masih perlu check-out.
       if (s.tanggal >= today) return true;

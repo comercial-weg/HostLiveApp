@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
-import { canSeeBrand, hasRole, ownOnly } from "@/lib/rbac";
+import { canSeeBrand, hasRole, isHostOrOp, ownOnly } from "@/lib/rbac";
 import { fmtDate } from "@/lib/time";
 import { Badge, Card, LinkBtn, PageHeader, StatusBadge, Table, Td, btn, input, num, rupiah } from "@/components/ui";
 import { loadLookups } from "@/lib/domain/common";
@@ -40,7 +40,7 @@ export default async function PenyesuaianPage({ searchParams }: { searchParams: 
         actions={
           <>
             {hasRole(u, "super_admin", "manager", "koordinator", "hr", "brand_approval") && <LinkBtn href="/penyesuaian/laporan">Laporan bulanan</LinkBtn>}
-            <LinkBtn href="/penyesuaian/baru" kind="primary">Buat catatan</LinkBtn>
+            {(hasRole(u, "super_admin", "manager", "koordinator", "brand_approval") || isHostOrOp(u)) && <LinkBtn href="/penyesuaian/baru" kind="primary">Buat catatan</LinkBtn>}
           </>
         }
       />

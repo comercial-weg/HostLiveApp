@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { actorOf, requireUser } from "@/lib/auth";
 import { ActionResult, safe, str } from "@/lib/action";
 import { saveFile } from "@/lib/storage";
-import { WET_FILE_MAX, WET_FILE_TYPES, advancePeriod, approveWetSignature, computePeriod, createPeriod, decideRequest, markPaid, submitPeriod } from "@/lib/domain/payment";
+import { WET_FILE_MAX, WET_FILE_TYPES, advancePeriod, approveWetSignature, canFinance, computePeriod, createPeriod, decideRequest, markPaid, submitPeriod } from "@/lib/domain/payment";
 
 export const createPeriodAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser();
@@ -44,6 +44,7 @@ export const decideAction = safe(async (_p: ActionResult | null, fd: FormData) =
 
 export const paidAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser();
+  if (!canFinance(u)) return { ok: false, error: "Hanya Finance yang mencatat pembayaran." };
   const file = fd.get("bukti");
   let url = "";
   if (file instanceof File && file.size) {

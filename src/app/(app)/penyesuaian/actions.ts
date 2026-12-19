@@ -3,12 +3,14 @@ import { revalidatePath } from "next/cache";
 import { actorOf, requireUser } from "@/lib/auth";
 import { ActionResult, numOrNull, safe, str } from "@/lib/action";
 import { saveFile } from "@/lib/storage";
+import { hasRole, isHostOrOp } from "@/lib/rbac";
 import { AdjData, JENIS_ADJ, JenisAdj, KOREKSI_FIELDS, createAdjustment, decideAdjustment, reverseAdjustment, withdrawAdjustment } from "@/lib/domain/adjustment";
 
 export const createAdjAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser("adjustment");
   const jenis = str(fd, "jenis") as JenisAdj;
   if (!JENIS_ADJ[jenis]) return { ok: false, error: "Pilih jenis catatan" };
+  if (!hasRole(u, "super_admin", "manager", "koordinator", "brand_approval") && !isHostOrOp(u)) return { ok: false, error: "Peran Anda hanya bisa melihat catatan manual." };
   let bukti_url = "";
   const file = fd.get("bukti");
   if (file instanceof File && file.size) {

@@ -1,6 +1,6 @@
 import "server-only";
 import { Actor, RuleError, all, find, findOrThrow, insert, insertMany, nowIso, serialize, update, updateWhere, Row, NewRow } from "../db";
-import { SessionUser, hasRole } from "../rbac";
+import { SessionUser, canSeeBrand, hasRole } from "../rbac";
 import { getSettings, parseRange } from "../settings";
 import { notify, usersWithRole } from "../notify";
 import { formatNomor, loadLookups, workerKind } from "./common";
@@ -776,4 +776,53 @@ export function formRows(items: Item[], ctx: Ctx, period?: Row<"payment_periods"
 
 export function sumNominal(items: { nominal: number | null }[]) {
   return items.reduce((a, i) => a + (i.nominal ?? 0), 0);
+}
+
+// ── Cakupan lihat pembayaran per peran ─────────────────────────────────────
+
+/** Penandatangan murni: hanya pengajuan yang mencantumkan dirinya, akses brand diabaikan. */
+export function isSignatoryOnly(u: SessionUser) {
+  return hasRole(u, "signatory") && !hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr", "brand_approval");
+}
+
+/** Brand Approval tanpa peran lintas brand: hanya fee host freelance brand-nya (matriks fee_host LB). */
+export function isBrandApprovalOnly(u: SessionUser) {
+  return hasRole(u, "brand_approval") && u.brandIds !== "all";
+}
+
+/** Item ini fee host (bukan OP, bukan lembur in-house)? */
+export function isHostFeeItem(item: Item, ctx: Ctx, period?: Row<"payment_periods">) {
+  if (period && period.jenis !== "mingguan_freelance") return false;
+  const asg = item.assignment_id ? ctx.assignment.get(item.assignment_id) : undefined;
+  if (asg) return asg.peran === "host";
+  const rate = item.rate_id ? ctx.rates.find((r) => r.id === item.rate_id) : undefined;
+  if (rate) return rate.peran === "host";
+  const roles = ctx.L.rolesOf(item.user_id);
+  return roles.includes("host_freelance") && !roles.some((r) => r.startsWith("op_"));
+}
+
+/**
+ * Satu aturan untuk semua halaman & dokumen pembayaran:
+ *  - peran lintas brand (super admin, manager, koordinator, finance, HR): semua
+ *  - Brand Approval: brand-nya, hanya periode freelance dan item fee host
+ *  - Penandatangan murni: hanya pengajuan di rantai persetujuannya
+ */
+export function paymentScope(u: SessionUser, ctx: Ctx, approvals: Row<"payment_approvals">[]) {
+  const signer = approverRequestIds(u, approvals);
+  const sigOnly = isSignatoryOnly(u);
+  const baOnly = isBrandApprovalOnly(u);
+  const brandOk = (brandId: string) => !sigOnly && (u.brandIds === "all" || canSeeBrand(u, brandId));
+  return {
+    signer,
+    periodOk: (p: Row<"payment_periods">, requests?: Row<"payment_requests">[]) => {
+      if (sigOnly) return (requests ?? []).some((r) => r.period_id === p.id && signer.has(r.id));
+      if (baOnly) return p.jenis === "mingguan_freelance" || (requests ?? []).some((r) => r.period_id === p.id && signer.has(r.id));
+      return true;
+    },
+    requestOk: (r: Row<"payment_requests">, p?: Row<"payment_periods">) =>
+      signer.has(r.id) || (brandOk(r.brand_id) && (!baOnly || !p || p.jenis === "mingguan_freelance")),
+    itemOk: (i: Item, p?: Row<"payment_periods">) =>
+      signer.has(i.request_id ?? "") || (brandOk(itemMeta(i, ctx, p).brand_id) && (!baOnly || isHostFeeItem(i, ctx, p))),
+    brandOk,
+  };
 }

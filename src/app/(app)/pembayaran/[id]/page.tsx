@@ -1,13 +1,13 @@
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { all, find } from "@/lib/db";
-import { canSeeBrand, hasRole, isOpOnly } from "@/lib/rbac";
+import { hasRole, isOpOnly } from "@/lib/rbac";
 import { fmtDate, fmtDateTime, fmtRange, todayWib } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, Stat, StatusBadge, Table, Td, btn, input, rupiah, num } from "@/components/ui";
 import { ActionButton, Form, Submit } from "@/components/form";
 import {
   JENIS_JAM_LABEL, PAYMENT_ROLES, RECOMPUTE_OK, REQ_JENIS_LABEL, canActOn, canFinance, canManagePayment, formRows,
-  itemMeta, latestRequests, loadCtx, nextPending, periodAssignments, sumNominal, approverRequestIds, canUploadWetSignature, jalurOf } from "@/lib/domain/payment";
+  latestRequests, loadCtx, nextPending, periodAssignments, sumNominal, canUploadWetSignature, jalurOf, paymentScope, isBrandApprovalOnly, isSignatoryOnly } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
 import { advanceAction, computeAction, decideAction, paidAction, submitAction, wetApprovalAction } from "../actions";
 
@@ -26,18 +26,19 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
     all("payment_proofs"),
     loadCtx(),
   ]);
-  const visible = (brandId: string) => u.brandIds === "all" || canSeeBrand(u, brandId);
-  const signerOf = approverRequestIds(u, approvals);
-  const items = (itemsAll as Item[]).filter(
-    (i) => i.period_id === p.id && !i.batal && (visible(itemMeta(i, ctx, p).brand_id) || signerOf.has(i.request_id ?? "")),
-  );
+  const scope = paymentScope(u, ctx, approvals);
+  if (!scope.periodOk(p, requests)) notFound();
+  // Dokumen pengajuan utuh (memuat fee OP) hanya untuk peran lintas brand atau penandatangan rantainya.
+  const docLimited = isBrandApprovalOnly(u) || isSignatoryOnly(u);
+  const visible = (brandId: string) => scope.brandOk(brandId) && (!isBrandApprovalOnly(u) || p.jenis === "mingguan_freelance");
+  const items = (itemsAll as Item[]).filter((i) => i.period_id === p.id && !i.batal && scope.itemOk(i, p));
   const manage = canManagePayment(u);
   const finance = canFinance(u);
   const wetUploader = canUploadWetSignature(u);
-  const asg = periodAssignments(p, ctx).filter((x) => visible(ctx.session.get(x.a.session_id)?.brand_id ?? ""));
+  const asg = periodAssignments(p, ctx).filter((x) => visible(ctx.session.get(x.a.session_id)?.brand_id ?? "") && (!isBrandApprovalOnly(u) || x.a.peran === "host"));
   const notEligible = asg.filter((x) => x.reasons.length);
   const paidAssignments = new Set(items.map((i) => i.assignment_id).filter(Boolean));
-  const allReqs = requests.filter((r) => r.period_id === p.id && (visible(r.brand_id) || signerOf.has(r.id))).sort((a, b) => a.nomor_dokumen.localeCompare(b.nomor_dokumen) || (b.revisi ?? 0) - (a.revisi ?? 0));
+  const allReqs = requests.filter((r) => r.period_id === p.id && scope.requestOk(r, p)).sort((a, b) => a.nomor_dokumen.localeCompare(b.nomor_dokumen) || (b.revisi ?? 0) - (a.revisi ?? 0));
   const latest = new Set(latestRequests(requests, p.id).map((r) => r.id));
   const rows = formRows(items, ctx, p);
   const byPerson = new Map<string, typeof rows>();
@@ -58,7 +59,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
         actions={
           <>
             {p.jenis === "bulanan_lembur" && <a className={btn.secondary} href={`/api/payment/lembur/${p.id}`} target="_blank">PDF Rekap lembur HR</a>}
-            {items.some((i) => i.jenis_jam === "transport") && <a className={btn.secondary} href={`/api/payment/transport/${p.id}`} target="_blank">PDF Form transport</a>}
+            {items.some((i) => i.jenis_jam === "transport") && !docLimited && <a className={btn.secondary} href={`/api/payment/transport/${p.id}`} target="_blank">PDF Form transport</a>}
           </>
         }
       />
@@ -128,9 +129,13 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                       )}
                     </div>
                     <div className="flex flex-wrap gap-1">
-                      <a className={btn.small} href={`/api/payment/form/${r.id}`} target="_blank">PDF Form</a>
-                      {r.jenis === "fee_freelance" && <a className={btn.small} href={`/api/payment/memo/${r.id}`} target="_blank">PDF Memo</a>}
-                      <a className={btn.small} href={`/api/payment/excel/${r.id}`}>Excel</a>
+                      {(!docLimited || scope.signer.has(r.id)) && (
+                        <>
+                          <a className={btn.small} href={`/api/payment/form/${r.id}`} target="_blank">PDF Form</a>
+                          {r.jenis === "fee_freelance" && <a className={btn.small} href={`/api/payment/memo/${r.id}`} target="_blank">PDF Memo</a>}
+                          <a className={btn.small} href={`/api/payment/excel/${r.id}`}>Excel</a>
+                        </>
+                      )}
                     </div>
                   </div>
                   <ol className="mt-2 grid gap-1 text-xs sm:grid-cols-3">

@@ -1,5 +1,5 @@
 import "server-only";
-import { Actor, RuleError, all, find, findOrThrow, insert, nowIso, serialize, update, Row } from "../db";
+import { Actor, RuleError, all, find, findOrThrow, insert, where, nowIso, serialize, update, Row } from "../db";
 import { SessionUser, canSeeBrand, hasRole } from "../rbac";
 import { getSettings } from "../settings";
 import { notify, usersWithRole } from "../notify";
@@ -77,10 +77,14 @@ export function hasMoneyEffect(a: Row<"adjustments">) {
   return !!j?.uang && (!!a.nilai_jam || !!a.nilai_rupiah);
 }
 
-/** Brand catatan: data eksplisit → sesi penugasan → sesi laporan → brand pertama orangnya. */
+/**
+ * Brand catatan: sesi penugasan → sesi laporan → brand yang dipilih di form
+ * (hanya jika memang brand orangnya) → brand pertama orangnya. Brand dari form
+ * tidak boleh mengalahkan brand sesi, supaya pengaju tidak bisa mengarahkan
+ * catatan ke Brand Approval brand lain.
+ */
 export async function adjustmentBrand(a: Row<"adjustments">, L?: Lookups): Promise<string> {
   const { data } = parseAlasan(a.alasan);
-  if (data.brand_id) return data.brand_id;
   if (a.assignment_id) {
     const asg = await find("session_assignments", a.assignment_id);
     const s = asg && (await find("live_sessions", asg.session_id));
@@ -92,7 +96,9 @@ export async function adjustmentBrand(a: Row<"adjustments">, L?: Lookups): Promi
     if (s) return s.brand_id;
   }
   const LL = L ?? (await loadLookups());
-  return LL.brandsOf(a.user_id)[0] ?? "";
+  const brands = LL.brandsOf(a.user_id);
+  if (data.brand_id && brands.includes(data.brand_id)) return data.brand_id;
+  return brands[0] ?? "";
 }
 
 /** Tanggal berlaku catatan (untuk masuk periode bayar). */
@@ -166,8 +172,32 @@ export async function createAdjustment(u: SessionUser, input: NewAdjustment, act
   if (!meta) throw new RuleError("Jenis catatan tidak dikenal");
   if (!input.user_id) throw new RuleError("Orang wajib diisi");
   if (!input.alasan.trim()) throw new RuleError("Alasan wajib diisi");
-  const manager = hasRole(u, "super_admin", "manager", "koordinator", "brand_approval", "hr");
+  // HR hanya melihat (matriks PRD); Brand Approval hanya untuk orang & sesi di brand-nya.
+  const manager = hasRole(u, "super_admin", "manager", "koordinator", "brand_approval");
+  const allBrands = hasRole(u, "super_admin", "manager", "koordinator");
   if (!manager && input.user_id !== u.id) throw new RuleError("Host/OP hanya boleh mengajukan untuk dirinya sendiri");
+  const LL = await loadLookups();
+  const targetBrands = LL.brandsOf(input.user_id);
+  if (manager && !allBrands && !targetBrands.some((b) => canSeeBrand(u, b))) throw new RuleError("Orang ini bukan bagian dari brand Anda");
+  if (input.data?.brand_id) {
+    if (!targetBrands.includes(input.data.brand_id)) throw new RuleError("Brand yang dipilih bukan brand orang ini");
+    if (!allBrands && manager && !canSeeBrand(u, input.data.brand_id)) throw new RuleError("Bukan brand Anda");
+  }
+  // Sesi/laporan yang dirujuk harus milik orang yang dicatat dan (untuk Brand Approval) brand-nya.
+  if (input.assignment_id && !input.membatalkan_id) {
+    const asg = await find("session_assignments", input.assignment_id);
+    if (!asg || asg.user_id !== input.user_id) throw new RuleError("Sesi yang dipilih bukan milik orang ini");
+    const ses = await find("live_sessions", asg.session_id);
+    if (!allBrands && manager && (!ses || !canSeeBrand(u, ses.brand_id))) throw new RuleError("Sesi ini bukan brand Anda");
+  }
+  if (input.report_id && !input.membatalkan_id) {
+    const rep = await find("live_reports", input.report_id);
+    const ses = rep && (await find("live_sessions", rep.session_id));
+    if (!rep || !ses) throw new RuleError("Laporan sesi tidak ditemukan");
+    const own = (await where("session_assignments", (x) => x.session_id === ses.id && x.user_id === input.user_id)).some((x) => !["batal", "diganti"].includes(x.status));
+    if (!own) throw new RuleError("Laporan ini bukan dari sesi orang yang dicatat");
+    if (!allBrands && manager && !canSeeBrand(u, ses.brand_id)) throw new RuleError("Laporan ini bukan brand Anda");
+  }
   if (!input.membatalkan_id && input.jenis !== "keberatan" && !input.bukti_url) {
     throw new RuleError("Bukti (foto, screenshot, atau chat) wajib diunggah");
   }

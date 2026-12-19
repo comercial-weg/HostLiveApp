@@ -226,6 +226,8 @@ export function canManage(u: SessionUser, cfg: MasterConfig, brandId?: string) {
 }
 
 export function canView(u: SessionUser, cfg: MasterConfig) {
+  // Tarif hanya untuk peran yang punya akses "tarif" (HR tidak).
+  if (cfg.table === "rate_cards") return can(u, "tarif", "L");
   if (can(u, "master", "L")) return true;
   return cfg.table === "products" && hasRole(u, "brand_approval");
 }

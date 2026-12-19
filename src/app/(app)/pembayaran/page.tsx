@@ -2,12 +2,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
-import { canSeeBrand, hasRole, isOpOnly } from "@/lib/rbac";
+import { hasRole, isOpOnly } from "@/lib/rbac";
 import { fmtDate, todayWib } from "@/lib/time";
 import { Badge, Card, Field, LinkBtn, PageHeader, StatusBadge, Table, Td, input, rupiah } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { createPeriodAction } from "./actions";
-import { PAYMENT_ROLES, approverRequestIds, canManagePayment, itemMeta, latestRequests, loadCtx, nextPending, REQ_JENIS_LABEL } from "@/lib/domain/payment";
+import { PAYMENT_ROLES, canManagePayment, latestRequests, loadCtx, nextPending, paymentScope, REQ_JENIS_LABEL } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
 
 export const dynamic = "force-dynamic";
@@ -22,12 +22,13 @@ export default async function PembayaranPage() {
     all("payment_approvals"),
     loadCtx(),
   ]);
-  const signerOf = approverRequestIds(u, approvals);
-  const sorted = [...periods].sort((a, b) => b.tgl_mulai.localeCompare(a.tgl_mulai));
+  const scope = paymentScope(u, ctx, approvals);
+  const sorted = [...periods].filter((p) => scope.periodOk(p, requests)).sort((a, b) => b.tgl_mulai.localeCompare(a.tgl_mulai));
+  const periodById = new Map(periods.map((p) => [p.id, p]));
   const totalOf = (pid: string) =>
     (items as Item[])
       .filter((i) => i.period_id === pid && !i.batal)
-      .filter((i) => u.brandIds === "all" || canSeeBrand(u, itemMeta(i, ctx).brand_id) || signerOf.has(i.request_id ?? ""))
+      .filter((i) => scope.itemOk(i, periodById.get(pid)))
       .reduce((a, i) => a + (i.nominal ?? 0), 0);
 
   const waiting = requests
