@@ -165,6 +165,8 @@ export type ReportInput = {
   catatan: string;
   products: { product_id: string; qty: number | null; gmv: number | null }[];
   files: File[];
+  /** Revisi #7: { field: nilai } isian yang berasal dari baca foto dashboard (audit). */
+  ocr_fields?: Record<string, string | number>;
 };
 
 type N = number | null | undefined;
@@ -330,6 +332,7 @@ export async function saveReport(u: SessionUser, actor: Actor, sessionId: string
       ada_screenshot: hasShot,
       diisi_oleh: u.id,
       sumber: existing?.sumber || "input",
+      ocr_fields: input.ocr_fields ?? {},
     };
     if (submit) {
       const hasOp = assignments.some((a) => a.peran === "op");

@@ -37,7 +37,14 @@ export function MetricsGrid({ m, cost }: { m: Metrics; cost?: number | null }) {
   );
 }
 
+/** Revisi #7: isian yang nilainya berasal dari baca foto dashboard. */
+export function ocrFieldsOf(r: Pick<Row<"live_reports">, "ocr_fields"> | undefined): Record<string, unknown> {
+  const o = r?.ocr_fields;
+  return o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>) : {};
+}
+
 export function ReportValues({ r }: { r: Row<"live_reports"> }) {
+  const ocr = ocrFieldsOf(r);
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
       <div>
@@ -46,7 +53,10 @@ export function ReportValues({ r }: { r: Row<"live_reports"> }) {
       </div>
       {REPORT_FIELDS.filter((f) => !f.optional || r[f.key] !== null).map((f) => (
         <div key={f.key}>
-          <dt className="text-xs text-slate-500">{f.label}</dt>
+          <dt className="text-xs text-slate-500">
+            {f.label}
+            {f.key in ocr && <span title="Angka dari baca foto dashboard (tidak diubah manual)" className="ml-1 rounded bg-violet-100 px-1 text-[10px] font-semibold text-violet-700">OCR</span>}
+          </dt>
           <dd className="tabular-nums">{f.key === "gmv" || f.key === "biaya_iklan" ? rupiah(r[f.key] as number) : num(r[f.key] as number)}</dd>
         </div>
       ))}
@@ -80,6 +90,7 @@ export function ReportBadges({ r, hasOp }: { r?: Row<"live_reports">; hasOp: boo
       {r.terlambat && <Badge tone="amber">terlambat</Badge>}
       {hasOp && r.status === "diajukan" && !r.dikonfirmasi_oleh && <Badge tone="amber">belum dikonfirmasi</Badge>}
       {r.sumber && r.sumber !== "input" && <Badge tone="violet">{r.sumber}</Badge>}
+      {Object.keys(ocrFieldsOf(r)).length > 0 && <Badge tone="violet">OCR</Badge>}
     </span>
   );
 }

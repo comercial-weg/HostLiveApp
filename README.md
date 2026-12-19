@@ -48,6 +48,7 @@ Buka http://localhost:3000 dan login dengan akun demo, misalnya `admin@demo.loca
 5. **Isi env.** Salin `.env.example` menjadi `.env.local` (lokal) atau isi di *Vercel → Settings → Environment Variables*:
    - `GOOGLE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` (nilai `private_key` dari file JSON; baris baru ditulis `\n`), `GOOGLE_DRIVE_FOLDER_ID`
    - `AUTH_SECRET` (string acak panjang), `ENCRYPTION_KEY` (kunci enkripsi rekening/NPWP; jangan diganti setelah ada data), `SETUP_TOKEN`, `CRON_SECRET`, dan `APP_URL` (alamat aplikasi, dipakai di QR verifikasi PDF)
+   - Opsional: `ANTHROPIC_API_KEY` untuk baca otomatis foto dashboard live di form laporan sesi. Jika kosong, form tetap diisi manual.
 6. **Buat struktur tabel.** Ada dua cara:
    - Buka `/setup` di aplikasi. Halaman ini membuat semua tab dan header, lalu akun Super Admin pertama.
    - Atau jalankan perintah berikut dari terminal:

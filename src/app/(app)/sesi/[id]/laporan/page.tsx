@@ -12,6 +12,8 @@ import { Form, Submit, ActionButton } from "@/components/form";
 import { fmtDate, fmtDateTime, fmtRange, fmtTime, wibParts } from "@/lib/time";
 import { AnomalyNotice, Evidence, MetricsGrid, ReportValues } from "../../../tracker/_view";
 import { addEventAction, confirmReportAction, saveReportAction } from "./actions";
+import { OcrInput, OcrPanel, OcrProvider, OcrSelect, OcrTag } from "./ocr";
+import { ocrEnabled } from "@/lib/ocr";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +66,9 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
   const sameDay = allSessions.filter((s) => s.tanggal === session.tanggal);
   const required = REPORT_FIELDS.filter((f) => !f.optional && f.required !== "iklan");
   const optional = REPORT_FIELDS.filter((f) => f.optional);
+  const ocrInitial = Object.fromEntries(
+    Object.entries(report?.ocr_fields && typeof report.ocr_fields === "object" ? (report.ocr_fields as Record<string, unknown>) : {}).map(([k, val]) => [k, String(val)]),
+  );
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -142,6 +147,13 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
         <Card title="Angka akhir dari dashboard live">
           <Form action={saveReportAction} className="space-y-4">
             <input type="hidden" name="session_id" value={id} />
+            <OcrProvider initial={ocrInitial} evidenceCount={evidence.length}>
+            <OcrPanel
+              sessionId={id}
+              enabled={ocrEnabled()}
+              labels={Object.fromEntries(REPORT_FIELDS.map((f) => [f.key, f.label]))}
+              evidenceSlots={3 - evidence.length}
+            />
             <div className="grid grid-cols-2 gap-3">
               <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Mulai siaran aktual *</span>
                 <input type="datetime-local" name="mulai_aktual" className={input} defaultValue={toLocal(report?.mulai_aktual || session.mulai_at)} /></label>
@@ -154,8 +166,8 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
                 const dflt = f.key === "menit_gangguan" || f.key === "jumlah_peringatan" ? v(f.key) || "0" : v(f.key);
                 return (
                   <label key={f.key} className="block">
-                    <span className="mb-1 block text-xs font-medium text-slate-600">{f.label}{req ? " *" : ""}</span>
-                    <input type="number" inputMode="numeric" min={0} step="any" name={f.key} className={input} defaultValue={dflt} />
+                    <span className="mb-1 block text-xs font-medium text-slate-600">{f.label}{req ? " *" : ""}<OcrTag names={[f.key]} /></span>
+                    <OcrInput type="number" inputMode="numeric" min={0} step="any" name={f.key} className={input} defaultValue={dflt} />
                   </label>
                 );
               })}
@@ -169,18 +181,18 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
                 <input type="number" min={0} step="any" name="biaya_iklan" className={input} defaultValue={v("biaya_iklan")} /></label>
             </div>
             <fieldset>
-              <legend className="mb-1 text-xs font-medium text-slate-600">3 produk terlaris (dari katalog){products.length ? " *" : ""}</legend>
+              <legend className="mb-1 text-xs font-medium text-slate-600">3 produk terlaris (dari katalog){products.length ? " *" : ""}<OcrTag names={["produk_1", "produk_2", "produk_3", "qty_1", "qty_2", "qty_3", "gmvp_1", "gmvp_2", "gmvp_3"]} /></legend>
               {products.length === 0 && <p className="text-xs text-slate-400">Belum ada produk brand ini di data master.</p>}
               {products.length > 0 && [1, 2, 3].map((i) => {
                 const cur = reportProducts[i - 1];
                 return (
                   <div key={i} className="mb-2 grid grid-cols-[1fr_5rem_7rem] gap-2">
-                    <select name={`produk_${i}`} className={input} defaultValue={cur?.product_id ?? ""}>
+                    <OcrSelect name={`produk_${i}`} className={input} defaultValue={cur?.product_id ?? ""}>
                       <option value="">#{i} pilih produk</option>
                       {products.map((p) => <option key={p.id} value={p.id}>{p.nama}{p.sku ? ` (${p.sku})` : ""}</option>)}
-                    </select>
-                    <input name={`qty_${i}`} type="number" min={0} placeholder="Qty" className={input} defaultValue={cur?.qty ?? ""} />
-                    <input name={`gmvp_${i}`} type="number" min={0} placeholder="GMV" className={input} defaultValue={cur?.gmv ?? ""} />
+                    </OcrSelect>
+                    <OcrInput name={`qty_${i}`} type="number" min={0} placeholder="Qty" className={input} defaultValue={cur?.qty ?? ""} />
+                    <OcrInput name={`gmvp_${i}`} type="number" min={0} placeholder="GMV" className={input} defaultValue={cur?.gmv ?? ""} />
                   </div>
                 );
               })}
@@ -190,8 +202,8 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
               <div className="mt-3 grid grid-cols-2 gap-3">
                 {optional.map((f) => (
                   <label key={f.key} className="block">
-                    <span className="mb-1 block text-xs font-medium text-slate-600">{f.label}</span>
-                    <input type="number" min={0} step="any" name={f.key} className={input} defaultValue={v(f.key)} />
+                    <span className="mb-1 block text-xs font-medium text-slate-600">{f.label}<OcrTag names={[f.key]} /></span>
+                    <OcrInput type="number" min={0} step="any" name={f.key} className={input} defaultValue={v(f.key)} />
                   </label>
                 ))}
               </div>
@@ -208,7 +220,7 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
             <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Catatan (kendala, pertanyaan penonton, saran produk)</span>
               <textarea name="catatan" rows={2} className={input} defaultValue={report?.catatan ?? ""} /></label>
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">Screenshot ringkasan sesi (maks. 3){shotRequired ? " — wajib" : " — opsional"}</span>
+              <span className="mb-1 block text-xs font-medium text-slate-600">Screenshot ringkasan sesi (maks. 3, termasuk foto dashboard di atas){shotRequired ? " — wajib" : " — opsional"}</span>
               <input type="file" name="screenshot" accept="image/*" multiple className="block w-full text-sm" />
             </label>
             {evidence.length > 0 && <Evidence items={evidence} />}
@@ -217,6 +229,7 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
               <Submit name="submit" value="1" className="flex-1">Ajukan laporan</Submit>
             </div>
             <p className="text-xs text-slate-400">* wajib saat mengajukan. Angka dicek otomatis (pembeli ≤ pesanan, peak ≤ penonton, rentang GMV, dll.).</p>
+            </OcrProvider>
           </Form>
         </Card>
       ) : (

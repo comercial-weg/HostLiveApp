@@ -12,6 +12,7 @@
     "setup:sheets": "tsx --require ./scripts/stub-server-only.cjs --env-file-if-exists=.env.local scripts/setup-sheets.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@googleapis/drive": "^28.0.0",
     "@googleapis/sheets": "^18.3.0",
     "bcryptjs": "^3.0.3",

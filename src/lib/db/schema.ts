@@ -147,6 +147,8 @@ export const TABLES = {
     ada_screenshot: "b", catatan: "s", catatan_verifikasi: "s", status: "s",
     diajukan_at: "t", verified_by: "s", verified_at: "t", anomali: "j", sumber: "s",
     terlambat: "b",
+    // Revisi #7: { field: nilai_ocr } untuk isian yang nilai akhirnya sama dengan hasil baca foto dashboard (audit).
+    ocr_fields: "j",
   },
   live_report_products: { report_id: "s", product_id: "s", peringkat: "n", qty: "n", gmv: "n" },
   live_events: { session_id: "s", jenis: "s", product_id: "s", waktu: "t", user_id: "s" },
