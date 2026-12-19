@@ -153,27 +153,73 @@ class SheetsDriver implements Driver {
   }
 
   private sheetIds: Map<string, number> | null = null;
+  private colCounts = new Map<string, number>();
+
+  private async loadMeta() {
+    const meta = await withRetry(
+      () => this.api.spreadsheets.get({ spreadsheetId: this.spreadsheetId, fields: "sheets.properties(sheetId,title,gridProperties.columnCount)" }),
+      "read",
+    );
+    this.sheetIds = new Map((meta.data.sheets ?? []).map((s) => [s.properties?.title ?? "", s.properties?.sheetId ?? 0]));
+    this.colCounts = new Map((meta.data.sheets ?? []).map((s) => [s.properties?.title ?? "", s.properties?.gridProperties?.columnCount ?? 26]));
+  }
 
   private async sheetId(table: TableName): Promise<number> {
-    if (!this.sheetIds || !this.sheetIds.has(table)) {
-      const meta = await withRetry(
-        () => this.api.spreadsheets.get({ spreadsheetId: this.spreadsheetId, fields: "sheets.properties(sheetId,title)" }),
-        "read",
-      );
-      this.sheetIds = new Map((meta.data.sheets ?? []).map((s) => [s.properties?.title ?? "", s.properties?.sheetId ?? 0]));
-    }
-    const id = this.sheetIds.get(table);
+    if (!this.sheetIds || !this.sheetIds.has(table)) await this.loadMeta();
+    const id = this.sheetIds!.get(table);
     if (id === undefined) throw new Error(`Tab "${table}" belum ada di spreadsheet. Jalankan setup.`);
     return id;
   }
 
+  /**
+   * Permintaan untuk melebarkan tab yang kolomnya kurang dari skema (kolom baru
+   * selalu di akhir) sekaligus menulis judul kolom barunya. Tanpa ini, baca/tulis
+   * ke kolom di luar batas grid ditolak Google ("exceeds grid limits").
+   */
+  private async widenRequests(tables: TableName[]): Promise<object[]> {
+    const out: object[] = [];
+    for (const t of new Set(tables)) {
+      const sheetId = await this.sheetId(t);
+      const want = headerOf(t);
+      const have = this.colCounts.get(t) ?? 26;
+      if (have >= want.length) continue;
+      out.push({ appendDimension: { sheetId, dimension: "COLUMNS", length: want.length - have } });
+      out.push({
+        updateCells: {
+          start: { sheetId, rowIndex: 0, columnIndex: have },
+          rows: [{ values: want.slice(have).map((h) => ({ userEnteredValue: { stringValue: h } })) }],
+          fields: "userEnteredValue",
+        },
+      });
+      this.colCounts.set(t, want.length);
+      console.warn(`[skema] Tab "${t}" dilebarkan dari ${have} ke ${want.length} kolom.`);
+    }
+    return out;
+  }
+
+  private async widen(tables: TableName[]) {
+    await this.loadMeta();
+    const requests = await this.widenRequests(tables);
+    if (requests.length) await this.api.spreadsheets.batchUpdate({ spreadsheetId: this.spreadsheetId, requestBody: { requests } });
+    return requests.length > 0;
+  }
+
   async readMany(tables: TableName[]): Promise<Cell[][][]> {
     if (!tables.length) return [];
-    const res = await this.api.spreadsheets.values.batchGet({
-      spreadsheetId: this.spreadsheetId,
-      ranges: tables.map((t) => this.range(t, "A2")),
-      valueRenderOption: "UNFORMATTED_VALUE",
-    });
+    const get = () =>
+      this.api.spreadsheets.values.batchGet({
+        spreadsheetId: this.spreadsheetId,
+        ranges: tables.map((t) => this.range(t, "A2")),
+        valueRenderOption: "UNFORMATTED_VALUE",
+      });
+    let res;
+    try {
+      res = await get();
+    } catch (e) {
+      if (!/exceeds grid limits/i.test(String((e as Error)?.message ?? e))) throw e;
+      if (!(await this.widen(tables))) throw e;
+      res = await get();
+    }
     return tables.map((_, i) => (res.data.valueRanges?.[i]?.values ?? []) as Cell[][]);
   }
 
@@ -186,7 +232,7 @@ class SheetsDriver implements Driver {
           : typeof v === "boolean"
             ? { userEnteredValue: { boolValue: v } }
             : { userEnteredValue: { stringValue: String(v) } };
-    const requests: object[] = [];
+    const requests: object[] = await this.widenRequests(ops.map((o) => o.table));
     for (const op of ops) {
       const sheetId = await this.sheetId(op.table);
       if (op.append?.length) {
@@ -223,6 +269,8 @@ class SheetsDriver implements Driver {
         },
       });
     }
+    // Lebarkan tab yang kolomnya kurang dari skema sebelum header ditulis.
+    await this.widen(tables);
     // Header: tulis ulang jika kosong atau ada kolom baru di skema (kolom hanya boleh ditambah di akhir).
     const headers = await this.api.spreadsheets.values.batchGet({
       spreadsheetId: this.spreadsheetId,
