@@ -12,7 +12,7 @@ export function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
     const { id } = await ctx.params;
     const req = await find("payment_requests", id);
     if (!req) throw new HttpError(404, "Pengajuan tidak ditemukan");
-    const u = await paymentUser(req.brand_id);
+    const u = await paymentUser(req.brand_id, req.id);
     const [items, approvals, c, s, period] = await Promise.all([
       all("payment_items"),
       all("payment_approvals"),

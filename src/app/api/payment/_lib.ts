@@ -2,6 +2,7 @@ import "server-only";
 import { currentUser } from "@/lib/auth";
 import { SessionUser, canSeeBrand, hasRole, isOpOnly } from "@/lib/rbac";
 import { PAYMENT_ROLES } from "@/lib/domain/payment";
+import { all } from "@/lib/db";
 
 export class HttpError extends Error {
   constructor(public status: number, msg: string) {
@@ -10,11 +11,15 @@ export class HttpError extends Error {
 }
 
 /** Pengguna menu pembayaran (bukan OP), opsional dibatasi brand. */
-export async function paymentUser(brandId?: string): Promise<SessionUser> {
+export async function paymentUser(brandId?: string, requestId?: string): Promise<SessionUser> {
   const u = await currentUser();
   if (!u) throw new HttpError(401, "Silakan login");
   if (isOpOnly(u) || !hasRole(u, ...PAYMENT_ROLES)) throw new HttpError(403, "Tidak punya akses");
-  if (brandId && u.brandIds !== "all" && !canSeeBrand(u, brandId)) throw new HttpError(403, "Bukan brand Anda");
+  if (brandId && u.brandIds !== "all" && !canSeeBrand(u, brandId)) {
+    // Penandatangan yang tercantum di rantai persetujuan boleh membuka dokumen itu.
+    const signer = requestId && (await all("payment_approvals")).some((a) => a.request_id === requestId && a.user_id === u.id);
+    if (!signer) throw new HttpError(403, "Bukan brand Anda");
+  }
   return u;
 }
 

@@ -7,7 +7,7 @@ import { fmtDate, todayWib } from "@/lib/time";
 import { Badge, Card, Field, LinkBtn, PageHeader, StatusBadge, Table, Td, input, rupiah } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { createPeriodAction } from "./actions";
-import { PAYMENT_ROLES, canManagePayment, itemMeta, latestRequests, loadCtx, nextPending, REQ_JENIS_LABEL } from "@/lib/domain/payment";
+import { PAYMENT_ROLES, approverRequestIds, canManagePayment, itemMeta, latestRequests, loadCtx, nextPending, REQ_JENIS_LABEL } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
 
 export const dynamic = "force-dynamic";
@@ -22,11 +22,12 @@ export default async function PembayaranPage() {
     all("payment_approvals"),
     loadCtx(),
   ]);
+  const signerOf = approverRequestIds(u, approvals);
   const sorted = [...periods].sort((a, b) => b.tgl_mulai.localeCompare(a.tgl_mulai));
   const totalOf = (pid: string) =>
     (items as Item[])
       .filter((i) => i.period_id === pid && !i.batal)
-      .filter((i) => u.brandIds === "all" || canSeeBrand(u, itemMeta(i, ctx).brand_id))
+      .filter((i) => u.brandIds === "all" || canSeeBrand(u, itemMeta(i, ctx).brand_id) || signerOf.has(i.request_id ?? ""))
       .reduce((a, i) => a + (i.nominal ?? 0), 0);
 
   const waiting = requests

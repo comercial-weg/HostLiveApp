@@ -7,8 +7,7 @@ import { Alert, Badge, Card, Field, PageHeader, Stat, StatusBadge, Table, Td, bt
 import { ActionButton, Form, Submit } from "@/components/form";
 import {
   JENIS_JAM_LABEL, PAYMENT_ROLES, RECOMPUTE_OK, REQ_JENIS_LABEL, canActOn, canFinance, canManagePayment, formRows,
-  itemMeta, latestRequests, loadCtx, nextPending, periodAssignments, sumNominal,
-} from "@/lib/domain/payment";
+  itemMeta, latestRequests, loadCtx, nextPending, periodAssignments, sumNominal, approverRequestIds } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
 import { advanceAction, computeAction, decideAction, paidAction, submitAction } from "../actions";
 
@@ -28,13 +27,16 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
     loadCtx(),
   ]);
   const visible = (brandId: string) => u.brandIds === "all" || canSeeBrand(u, brandId);
-  const items = (itemsAll as Item[]).filter((i) => i.period_id === p.id && !i.batal && visible(itemMeta(i, ctx, p).brand_id));
+  const signerOf = approverRequestIds(u, approvals);
+  const items = (itemsAll as Item[]).filter(
+    (i) => i.period_id === p.id && !i.batal && (visible(itemMeta(i, ctx, p).brand_id) || signerOf.has(i.request_id ?? "")),
+  );
   const manage = canManagePayment(u);
   const finance = canFinance(u);
   const asg = periodAssignments(p, ctx).filter((x) => visible(ctx.session.get(x.a.session_id)?.brand_id ?? ""));
   const notEligible = asg.filter((x) => x.reasons.length);
   const paidAssignments = new Set(items.map((i) => i.assignment_id).filter(Boolean));
-  const allReqs = requests.filter((r) => r.period_id === p.id && visible(r.brand_id)).sort((a, b) => a.nomor_dokumen.localeCompare(b.nomor_dokumen) || (b.revisi ?? 0) - (a.revisi ?? 0));
+  const allReqs = requests.filter((r) => r.period_id === p.id && (visible(r.brand_id) || signerOf.has(r.id))).sort((a, b) => a.nomor_dokumen.localeCompare(b.nomor_dokumen) || (b.revisi ?? 0) - (a.revisi ?? 0));
   const latest = new Set(latestRequests(requests, p.id).map((r) => r.id));
   const rows = formRows(items, ctx, p);
   const byPerson = new Map<string, typeof rows>();

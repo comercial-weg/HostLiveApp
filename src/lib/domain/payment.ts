@@ -554,6 +554,11 @@ export function nextPending(approvals: Row<"payment_approvals">[]) {
   return approvals.find((a) => !a.keputusan);
 }
 
+/** Id pengajuan yang mencantumkan user ini sebagai penandatangan (boleh dilihat walau di luar brand-nya). */
+export function approverRequestIds(u: SessionUser, approvals: Row<"payment_approvals">[]): Set<string> {
+  return new Set(approvals.filter((a) => a.user_id === u.id).map((a) => a.request_id));
+}
+
 export function canActOn(u: SessionUser, ap: Row<"payment_approvals">) {
   return ap.user_id === u.id || hasRole(u, "super_admin");
 }

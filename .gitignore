@@ -43,3 +43,5 @@ next-env.d.ts
 
 # data lokal (driver JSON)
 .data/
+.sim/
+docs/laporan-simulasi-*.docx

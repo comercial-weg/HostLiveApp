@@ -10,7 +10,7 @@ export function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
     const { id } = await ctx.params;
     const req = await find("payment_requests", id);
     if (!req) throw new HttpError(404, "Pengajuan tidak ditemukan");
-    await paymentUser(req.brand_id);
+    await paymentUser(req.brand_id, req.id);
     const [items, c, period] = await Promise.all([all("payment_items"), loadCtx(), find("payment_periods", req.period_id)]);
     const its = (items as Item[]).filter((i) => i.request_id === req.id && !i.batal);
     const rekap = formRows(its, c, period).map((r, i) => ({

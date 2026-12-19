@@ -13,7 +13,7 @@ export function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
     const { id } = await ctx.params;
     const req = await find("payment_requests", id);
     if (!req) throw new HttpError(404, "Pengajuan tidak ditemukan");
-    const u = await paymentUser(req.brand_id);
+    const u = await paymentUser(req.brand_id, req.id);
     const [items, docs, c, s, period] = await Promise.all([all("payment_items"), all("generated_documents"), loadCtx(), getSettings(), find("payment_periods", req.period_id)]);
     const brand = c.L.brandName(req.brand_id);
     const prev = docs.find((d) => d.jenis === "internal_memo" && d.sumber_id === req.id);
