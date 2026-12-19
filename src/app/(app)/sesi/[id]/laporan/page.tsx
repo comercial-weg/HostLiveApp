@@ -74,7 +74,7 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
             {L.brandName(session.brand_id)} · {L.platformName(session.platform_id)} · Sesi {sessionNumber(session, sameDay)} {fmtRange(session.mulai_at, session.selesai_at)} · {fmtDate(session.tanggal, true)}
           </>
         }
-        actions={<Link href={`/sesi/${id}/checklist`} className="text-sm text-indigo-700 hover:underline">Checklist →</Link>}
+        actions={<Link prefetch={false} href={`/sesi/${id}/checklist`} className="text-sm text-indigo-700 hover:underline">Checklist →</Link>}
       />
       <Card>
         <dl className="grid grid-cols-2 gap-2 text-sm">
@@ -93,7 +93,7 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
       {status === "diverifikasi" && (
         <Alert tone="green">
           Laporan sudah diverifikasi dan terkunci. Jika ada angka yang salah, ajukan koreksi lewat{" "}
-          <Link className="underline" href={`/penyesuaian/baru?report=${report!.id}&jenis=koreksi_tracker`}>Catatan Manual</Link>.
+          <Link prefetch={false} className="underline" href={`/penyesuaian/baru?report=${report!.id}&jenis=koreksi_tracker`}>Catatan Manual</Link>.
         </Alert>
       )}
       {editable && now > end + lateMs && status !== "diajukan" && (
@@ -244,7 +244,7 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
         </Card>
       )}
       {verifier && report && ["diajukan", "dikembalikan"].includes(report.status) && (
-        <Link href={`/tracker/${id}`} className={btn.secondary}>Buka di layar verifikasi →</Link>
+        <Link prefetch={false} href={`/tracker/${id}`} className={btn.secondary}>Buka di layar verifikasi →</Link>
       )}
     </div>
   );

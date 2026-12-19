@@ -53,7 +53,7 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
       <PageHeader title="Tracker & verifikasi" desc="Hanya laporan berstatus diverifikasi yang masuk dashboard, leaderboard, dan perhitungan bayar." />
       <div className="flex flex-wrap gap-1 border-b border-slate-200">
         {TABS.map((t) => (
-          <Link key={t.key} href={`/tracker?${qs({ tab: t.key })}`} className={cx("rounded-t-lg px-3 py-2 text-sm", tab === t.key ? "border border-b-white border-slate-200 bg-white font-medium text-indigo-700" : "text-slate-600 hover:text-slate-900")}>
+          <Link prefetch={false} key={t.key} href={`/tracker?${qs({ tab: t.key })}`} className={cx("rounded-t-lg px-3 py-2 text-sm", tab === t.key ? "border border-b-white border-slate-200 bg-white font-medium text-indigo-700" : "text-slate-600 hover:text-slate-900")}>
             {t.label}{t.key === "antrian" && counts.antrian ? ` (${counts.antrian})` : ""}
           </Link>
         ))}
@@ -87,7 +87,7 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
                 return (
                   <tr key={r.id}>
                     <Td>{verifier && r.status === "diajukan" && <input type="checkbox" name="report_id" value={r.id} className="h-4 w-4 accent-indigo-600" />}</Td>
-                    <Td><Link href={`/tracker/${s.id}`} className="text-indigo-700 hover:underline">{sessionLabel(s, L)}</Link></Td>
+                    <Td><Link prefetch={false} href={`/tracker/${s.id}`} className="text-indigo-700 hover:underline">{sessionLabel(s, L)}</Link></Td>
                     <Td className="text-xs">{asg.map((a) => `${L.userName(a.user_id)}${a.peran === "op" ? " (OP)" : ""}`).join(", ")}</Td>
                     <Td className="tabular-nums">{rupiah(r.gmv)}</Td>
                     <Td className="tabular-nums">{num(r.views)}</Td>
@@ -96,7 +96,7 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
                     <Td className="tabular-nums">{num(m.indeks_slot)}</Td>
                     <Td><ReportBadges r={{ ...r, ada_screenshot: r.ada_screenshot || ev }} hasOp={hasOp} /></Td>
                     <Td><StatusBadge status={r.status} /></Td>
-                    <Td><Link href={`/tracker/${s.id}`} className="text-xs text-indigo-700 hover:underline">Detail</Link></Td>
+                    <Td><Link prefetch={false} href={`/tracker/${s.id}`} className="text-xs text-indigo-700 hover:underline">Detail</Link></Td>
                   </tr>
                 );
               })}
@@ -130,7 +130,7 @@ async function MissingReports({ u, verifier, brand, L, reports, assignments }: {
             {missing.map((s) => (
               <tr key={s.id}>
                 <Td>{verifier && <input type="checkbox" name="session_id" value={s.id} defaultChecked className="h-4 w-4 accent-indigo-600" />}</Td>
-                <Td><Link className="text-indigo-700 hover:underline" href={`/sesi/${s.id}/laporan`}>{sessionLabel(s, L)}</Link></Td>
+                <Td><Link prefetch={false} className="text-indigo-700 hover:underline" href={`/sesi/${s.id}/laporan`}>{sessionLabel(s, L)}</Link></Td>
                 <Td className="text-xs">{activeAssignments(assignments, s.id).map((a) => L.userName(a.user_id)).join(", ")}</Td>
                 <Td>{fmtDateTime(s.selesai_at)}</Td>
                 <Td><StatusBadge status={repBy.get(s.id)?.status ?? "belum_diisi"} /></Td>

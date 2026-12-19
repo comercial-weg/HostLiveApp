@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Ikon } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
 import {
@@ -68,14 +69,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
       <FilterBar f={f} L={L} brandIds={u.brandIds} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="GMV" value={rupiah(sum.gmv)} sub={<Delta value={change(sum.gmv, prev.gmv)} />} href={drill({ status: "verified" })} />
-        <Stat label="GMV per jam" value={rupiah(sum.gmv_jam)} sub={<Delta value={change(sum.gmv_jam, prev.gmv_jam)} />} href={drill({ status: "verified" })} />
-        <Stat label="Pesanan" value={num(sum.pesanan)} sub={<Delta value={change(sum.pesanan, prev.pesanan)} />} href={drill({ status: "verified" })} />
-        <Stat label="Penonton" value={num(sum.views)} sub={<Delta value={change(sum.views, prev.views)} />} href={drill({ status: "verified" })} />
+        <Stat icon={<Ikon.gmv className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="GMV" value={rupiah(sum.gmv)} sub={<Delta value={change(sum.gmv, prev.gmv)} />} href={drill({ status: "verified" })} />
+        <Stat icon={<Ikon.gmv className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="GMV per jam" value={rupiah(sum.gmv_jam)} sub={<Delta value={change(sum.gmv_jam, prev.gmv_jam)} />} href={drill({ status: "verified" })} />
+        <Stat icon={<Ikon.keranjang className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="Pesanan" value={num(sum.pesanan)} sub={<Delta value={change(sum.pesanan, prev.pesanan)} />} href={drill({ status: "verified" })} />
+        <Stat icon={<Ikon.penonton className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="Penonton" value={num(sum.views)} sub={<Delta value={change(sum.views, prev.views)} />} href={drill({ status: "verified" })} />
         <Stat label="GPM" value={rupiah(sum.gpm)} sub={<Delta value={change(sum.gpm, prev.gpm)} />} href={drill({ status: "verified" })} />
         <Stat label="Konversi" value={pct(sum.konversi, 2)} sub={<Delta value={change(sum.konversi, prev.konversi)} />} href={drill({ status: "verified" })} />
         <Stat label="AOV" value={rupiah(sum.aov)} sub={<Delta value={change(sum.aov, prev.aov)} />} href={drill({ status: "verified" })} />
-        <Stat label="Total jam live" value={num(sum.jam, 1)} sub={<Delta value={change(sum.jam, prev.jam)} />} href={drill({ status: "verified" })} />
+        <Stat icon={<Ikon.jam className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="Total jam live" value={num(sum.jam, 1)} sub={<Delta value={change(sum.jam, prev.jam)} />} href={drill({ status: "verified" })} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -114,9 +115,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
         <Table head={["Nama", "Peran", "Sesi", "Jam live", "GMV", "GMV/jam", "Indeks", "GPM", "Konversi", "Kehadiran", "Tepat waktu"]} empty={!people.length}>
           {people.map((p) => (
             <tr key={p.user_id}>
-              <Td><Link href={`/dashboard/orang/${p.user_id}?${filterQuery({ ...f, user: "" })}`} className="text-indigo-700 hover:underline">{p.nama}</Link></Td>
+              <Td><Link prefetch={false} href={`/dashboard/orang/${p.user_id}?${filterQuery({ ...f, user: "" })}`} className="text-indigo-700 hover:underline">{p.nama}</Link></Td>
               <Td>{p.peran.toUpperCase()}</Td>
-              <Td><Link href={drill({ user: p.user_id })} className="hover:underline">{p.sesi}</Link></Td>
+              <Td><Link prefetch={false} href={drill({ user: p.user_id })} className="hover:underline">{p.sesi}</Link></Td>
               <Td className="tabular-nums">{num(p.jam_live, 1)}</Td>
               <Td className="tabular-nums">{rupiah(p.gmv)}</Td>
               <Td className="tabular-nums">{rupiah(p.gmv_jam)}</Td>
@@ -131,11 +132,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
       </Card>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Stat label="Tepat waktu" value={pct(ops.tepat_waktu, 0)} href={drill()} />
-        <Stat label="Laporan lengkap (terverifikasi)" value={pct(ops.laporan_lengkap, 0)} sub={`${ops.laporan_terverifikasi} dari ${ops.sesi_selesai} sesi selesai`} href={drill({ status: "tanpa_laporan" })} />
-        <Stat label="Slot kosong" value={`${empty.total} slot`} sub={`${num(empty.jam, 1)} jam · est. GMV hilang ${rupiah(empty.gmvHilang)}`} href={drill({ status: "kosong" })} />
-        <Stat label="Izin / sakit / libur disetujui" value={num(ops.izin)} />
-        <Stat label="Checklist lengkap" value={pct(cl.persen_lengkap, 0)} sub={`${cl.diisi} diisi dari ${cl.sesi} sesi`} href={drill({ status: "checklist" })} />
+        <Stat icon={<Ikon.jam className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="Tepat waktu" value={pct(ops.tepat_waktu, 0)} href={drill()} />
+        <Stat icon={<Ikon.approval className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="Laporan lengkap (terverifikasi)" value={pct(ops.laporan_lengkap, 0)} sub={`${ops.laporan_terverifikasi} dari ${ops.sesi_selesai} sesi selesai`} href={drill({ status: "tanpa_laporan" })} />
+        <Stat icon={<Ikon.kosong className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="Slot tanpa host" value={`${empty.total} slot`} sub={`${num(empty.jam, 1)} jam · est. GMV hilang ${rupiah(empty.gmvHilang)}`} href={drill({ status: "kosong" })} />
+        <Stat icon={<Ikon.dokumen className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="Izin / sakit / libur disetujui" value={num(ops.izin)} />
+        <Stat icon={<Ikon.ok className="h-3.5 w-3.5 text-indigo-500" aria-hidden />} label="Checklist lengkap" value={pct(cl.persen_lengkap, 0)} sub={`${cl.diisi} diisi dari ${cl.sesi} sesi`} href={drill({ status: "checklist" })} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
@@ -143,7 +144,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
           <Table head={["Brand", "Platform", "Slot", "Jam", "Perkiraan GMV hilang"]} empty={!empty.perBrandPlatform.length}>
             {empty.perBrandPlatform.map((e) => (
               <tr key={`${e.brand}|${e.platform}`}>
-                <Td><Link href={drill({ brand: e.brand, platform: e.platform, status: "kosong" })} className="text-indigo-700 hover:underline">{L.brandName(e.brand)}</Link></Td>
+                <Td><Link prefetch={false} href={drill({ brand: e.brand, platform: e.platform, status: "kosong" })} className="text-indigo-700 hover:underline">{L.brandName(e.brand)}</Link></Td>
                 <Td>{L.platformName(e.platform)}</Td>
                 <Td>{e.n}</Td>
                 <Td>{num(e.jam, 1)}</Td>

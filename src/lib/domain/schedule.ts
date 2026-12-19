@@ -1,3 +1,4 @@
+import { perluKeputusan, slotKelas, type SlotKelas } from "./slot";
 import "server-only";
 import {
   Actor, Row, RuleError, all, find, findOrThrow, insert, insertMany, serialize, update, updateWhere, where,
@@ -328,8 +329,8 @@ export async function recomputeSessionStatus(sessionId: string, actor: Actor) {
   const asg = (await where("session_assignments", (a) => a.session_id === sessionId, { fresh: true })).filter(isActiveAssignment);
   const hosts = asg.filter((a) => a.peran === "host").length;
   const ops = asg.filter((a) => a.peran === "op").length;
-  const filled = hosts >= (s.butuh_host ?? 1) && ops >= (s.butuh_op ?? 0);
-  const status = filled ? "terjadwal" : "kosong";
+  // OP tidak wajib: slot dianggap terjadwal begitu host terpenuhi (Dokumen Revisi poin 3).
+  const status = perluKeputusan(slotKelas(s, hosts, ops)) ? "kosong" : "terjadwal";
   if (status !== s.status) return update("live_sessions", s.id, { status }, actor);
   return s;
 }
@@ -521,7 +522,7 @@ export async function setEmptyDecisionMany(weekId: string, keputusan: string, al
   const changed = await updateWhere(
     "live_sessions",
     ids,
-    (s) => (s.status === "kosong" && !s.keputusan_slot_kosong ? { keputusan_slot_kosong: keputusan, alasan_kosong: alasan, disetujui_brand_oleh: "" } : null),
+    (s) => (!s.keputusan_slot_kosong ? { keputusan_slot_kosong: keputusan, alasan_kosong: alasan, disetujui_brand_oleh: "" } : null),
     actor,
     "keputusan_slot",
   );
@@ -566,6 +567,10 @@ export async function cancelSession(sessionId: string, alasan: string, actor: Ac
 // ── Alur minggu ────────────────────────────────────────────────────────────
 
 export type WeekIssues = {
+  /** Jumlah slot per kelas (lengkap / tanpa_op / tanpa_host / kosong). */
+  kelas: Record<SlotKelas, number>;
+  /** Kelas tiap slot, berdasarkan penugasan aktif. */
+  kelasOf: Map<string, SlotKelas>;
   kosongTanpaKeputusan: Row<"live_sessions">[];
   dikosongkanBelumDisetujui: Row<"live_sessions">[];
   pelanggaranTerbuka: Row<"rule_violations">[];
@@ -579,8 +584,20 @@ export async function weekIssues(weekId: string): Promise<WeekIssues> {
   const asg = await where("session_assignments", (a) => ids.has(a.session_id) && isActiveAssignment(a), { fresh: true });
   const activeIds = new Set(asg.map((a) => a.id));
   const violations = await where("rule_violations", (v) => activeIds.has(v.assignment_id) && !v.alasan_pengecualian, { fresh: true });
-  const slotKosong = sessions.filter((s) => s.status === "kosong");
+  // Kelas dihitung dari penugasan, bukan kolom status, supaya data lama
+  // (slot ber-host tapi tanpa OP yang dulu berstatus "kosong") ikut benar.
+  const kelasOf = new Map<string, SlotKelas>();
+  const kelas: Record<SlotKelas, number> = { lengkap: 0, tanpa_op: 0, tanpa_host: 0, kosong: 0, batal: 0 };
+  for (const s of sessions) {
+    const mine = asg.filter((a) => a.session_id === s.id);
+    const k = slotKelas(s, mine.filter((a) => a.peran === "host").length, mine.filter((a) => a.peran === "op").length);
+    kelasOf.set(s.id, k);
+    kelas[k]++;
+  }
+  const slotKosong = sessions.filter((s) => perluKeputusan(kelasOf.get(s.id)!));
   return {
+    kelas,
+    kelasOf,
     slotKosong,
     jamKosong: slotKosong.reduce((t, s) => t + sessionMinutes(s), 0) / 60,
     kosongTanpaKeputusan: slotKosong.filter((s) => !s.keputusan_slot_kosong),
@@ -680,7 +697,7 @@ export async function openSlotsFor(userId: string) {
   const weeks = await all("schedule_weeks");
   const out: { session: Row<"live_sessions">; peran: "host" | "op"; warnings: Violation[] }[] = [];
   for (const s of ctx.sessions.values()) {
-    if (s.status !== "kosong" || s.tanggal < today || !brands.includes(s.brand_id)) continue;
+    if (!["kosong", "terjadwal"].includes(s.status) || s.tanggal < today || !brands.includes(s.brand_id)) continue;
     if (s.keputusan_slot_kosong === "dikosongkan") continue;
     if (!weeks.find((w) => w.id === s.week_id)) continue;
     if (new Date(s.mulai_at).getTime() < Date.now()) continue;
@@ -708,7 +725,7 @@ export async function takeOpenSlot(sessionId: string, peran: "host" | "op", user
 export async function offerOpenSlot(sessionId: string) {
   const ctx = await loadCtx();
   const s = ctx.sessions.get(sessionId);
-  if (!s || s.status !== "kosong") return 0;
+  if (!s || !["kosong", "terjadwal"].includes(s.status)) return 0;
   const targets: string[] = [];
   for (const u of ctx.L.users) {
     const roles = ctx.L.rolesOf(u.id);

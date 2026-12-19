@@ -4,7 +4,7 @@ import { Cell, WriteOp, getDriver, withRetry } from "./driver";
 import { APPEND_ONLY, ColType, Row, TABLES, TableName, columnsOf, headerOf } from "./schema";
 
 export type { Row, TableName } from "./schema";
-export { DbBusyError } from "./driver";
+export { DbBusyError, isQuotaError } from "./driver";
 
 /**
  * Lapisan akses data di atas Google Sheets.
@@ -149,7 +149,9 @@ async function flushReads() {
   const extra = (Object.keys(TABLES) as TableName[]).filter((t) => {
     if (waiters.has(t) || LAZY.has(t) || q.inflight.has(t)) return false;
     const c = cache.get(t);
-    return !c || now - c.at > CACHE_TTL_MS / 2;
+    // Sekalian perbarui semua tabel yang tidak segar: satu panggilan API melayani
+    // semua pengecekan `fresh` berikutnya dalam aksi yang sama.
+    return !c || now - c.at > FRESH_MS;
   });
   const tables = [...requested, ...extra];
   try {
@@ -206,9 +208,16 @@ async function exactRows<T extends TableName>(table: T): Promise<Row<T>[]> {
   const c = cache.get(table);
   if (c && c.exact && Date.now() - c.at < FRESH_MS) return c.rows as Row<T>[];
   const startedAt = Date.now();
-  debug(`baca ulang ${table} sebelum ubah`);
-  const [raw] = await withRetry(() => getDriver().readMany([table]), "read");
-  const rows = raw.map((r) => toRow(table, r)) as Row<TableName>[];
+  // Tabel lain yang tidak segar ikut dibaca di panggilan yang sama (hemat kuota).
+  const others = (Object.keys(TABLES) as TableName[]).filter((t) => {
+    if (t === table || LAZY.has(t) || q.inflight.has(t)) return false;
+    const x = cache.get(t);
+    return !x || startedAt - x.at > FRESH_MS;
+  });
+  debug(`baca ulang ${table} sebelum ubah (+${others.length} tabel)`);
+  const raw = await withRetry(() => getDriver().readMany([table, ...others]), "read");
+  others.forEach((t, i) => storeRead(t, raw[i + 1].map((r) => toRow(t, r)) as Row<TableName>[], startedAt));
+  const rows = raw[0].map((r) => toRow(table, r)) as Row<TableName>[];
   cache.set(table, { at: startedAt, rows, exact: true, wroteAt: c?.wroteAt ?? 0 });
   return rows as Row<T>[];
 }

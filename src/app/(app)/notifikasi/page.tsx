@@ -23,7 +23,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         desc={`${unread.length} belum dibaca`}
         actions={
           <>
-            <Link href={sp.semua ? "/notifikasi" : "/notifikasi?semua=1"} className={btn.secondary}>{sp.semua ? "Belum dibaca" : "Semua riwayat"}</Link>
+            <Link prefetch={false} href={sp.semua ? "/notifikasi" : "/notifikasi?semua=1"} className={btn.secondary}>{sp.semua ? "Belum dibaca" : "Semua riwayat"}</Link>
             {unread.length > 0 && <ActionButton action={markAllReadAction} fields={{}} kind="secondary">Tandai semua dibaca</ActionButton>}
           </>
         }
@@ -47,7 +47,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                   {n.link && (isUnread ? (
                     <ActionButton action={markReadAction} fields={{ id: n.id, link: n.link }}>Buka</ActionButton>
                   ) : (
-                    <Link href={n.link} className={btn.small}>Buka</Link>
+                    <Link prefetch={false} href={n.link} className={btn.small}>Buka</Link>
                   ))}
                   {isUnread && <ActionButton action={markReadAction} fields={{ id: n.id, link: "" }}>Dibaca</ActionButton>}
                 </div>

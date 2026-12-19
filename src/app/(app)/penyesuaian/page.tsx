@@ -78,7 +78,7 @@ export default async function PenyesuaianPage({ searchParams }: { searchParams: 
               </Td>
               <Td><StatusBadge status={a.status} /></Td>
               <Td className="text-xs">{a.approver_id ? L.userName(a.approver_id) : level === "manager" ? "butuh Manager" : level === "rekening" ? "Koordinator/HR" : "Koordinator"}</Td>
-              <Td><Link className="text-indigo-700 hover:underline" href={`/penyesuaian/${a.id}`}>{mine ? "Putuskan" : "Detail"}</Link></Td>
+              <Td><Link prefetch={false} className="text-indigo-700 hover:underline" href={`/penyesuaian/${a.id}`}>{mine ? "Putuskan" : "Detail"}</Link></Td>
             </tr>
           ))}
         </Table>

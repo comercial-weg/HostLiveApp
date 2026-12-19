@@ -156,8 +156,8 @@ export async function PersonView({ viewer, userId, f: filters }: { viewer: Sessi
           )}
           <Card title="Sesi terbaik & terburuk">
             <ul className="space-y-1 text-sm">
-              <li>Terbaik: {me.sesi_terbaik ? <Link className="text-indigo-700 hover:underline" href={`/sesi/${me.sesi_terbaik.id}/laporan`}>{rupiah(me.sesi_terbaik.gmv_jam)}/jam · indeks {num(me.sesi_terbaik.idx, 0)}</Link> : "-"}</li>
-              <li>Terburuk: {me.sesi_terburuk ? <Link className="text-indigo-700 hover:underline" href={`/sesi/${me.sesi_terburuk.id}/laporan`}>{rupiah(me.sesi_terburuk.gmv_jam)}/jam · indeks {num(me.sesi_terburuk.idx, 0)}</Link> : "-"}</li>
+              <li>Terbaik: {me.sesi_terbaik ? <Link prefetch={false} className="text-indigo-700 hover:underline" href={`/sesi/${me.sesi_terbaik.id}/laporan`}>{rupiah(me.sesi_terbaik.gmv_jam)}/jam · indeks {num(me.sesi_terbaik.idx, 0)}</Link> : "-"}</li>
+              <li>Terburuk: {me.sesi_terburuk ? <Link prefetch={false} className="text-indigo-700 hover:underline" href={`/sesi/${me.sesi_terburuk.id}/laporan`}>{rupiah(me.sesi_terburuk.gmv_jam)}/jam · indeks {num(me.sesi_terburuk.idx, 0)}</Link> : "-"}</li>
             </ul>
           </Card>
         </div>

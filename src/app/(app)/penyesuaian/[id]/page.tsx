@@ -57,7 +57,7 @@ export default async function AdjDetail({ params }: { params: Promise<{ id: stri
             <dd className="col-span-2">{a.nilai_jam ? `${num(a.nilai_jam, 2)} jam ` : ""}{a.nilai_rupiah ? rupiah(a.nilai_rupiah) : ""}{!a.nilai_jam && !a.nilai_rupiah ? "tanpa efek uang" : ""}</dd>
             <dt className="text-slate-500">Alasan</dt><dd className="col-span-2 whitespace-pre-line">{teks}</dd>
             {data.perubahan && (
-              <><dt className="text-slate-500">Perubahan tracker</dt><dd className="col-span-2">{Object.entries(data.perubahan).map(([k, v]) => <div key={k}>{k.replace(/_/g, " ")} → <b>{num(v, 2)}</b></div>)}{a.report_id && <Link className="text-xs text-indigo-700 underline" href={`/tracker/${a.report_id}`}>buka laporan</Link>}</dd></>
+              <><dt className="text-slate-500">Perubahan tracker</dt><dd className="col-span-2">{Object.entries(data.perubahan).map(([k, v]) => <div key={k}>{k.replace(/_/g, " ")} → <b>{num(v, 2)}</b></div>)}{a.report_id && <Link prefetch={false} className="text-xs text-indigo-700 underline" href={`/tracker/${a.report_id}`}>buka laporan</Link>}</dd></>
             )}
             {data.rekening && (
               <><dt className="text-slate-500">Rekening baru</dt><dd className="col-span-2">{data.rekening.bank} · {decrypt(data.rekening.no_rekening)} · a/n {data.rekening.nama_rekening}</dd></>
@@ -65,9 +65,9 @@ export default async function AdjDetail({ params }: { params: Promise<{ id: stri
             <dt className="text-slate-500">Bukti</dt><dd className="col-span-2">{a.bukti_url ? <a className="text-indigo-700 underline" href={a.bukti_url} target="_blank">lihat bukti</a> : "-"}</dd>
             <dt className="text-slate-500">Pengaju</dt><dd className="col-span-2">{L.userName(a.pengaju_id)} · {fmtDateTime(a.created_at)}</dd>
             <dt className="text-slate-500">Penyetuju</dt><dd className="col-span-2">{a.approver_id ? `${L.userName(a.approver_id)} · ${fmtDateTime(a.approved_at)}` : level === "manager" ? "Butuh Manager Commercial" : level === "rekening" ? "Koordinator / HR" : "Koordinator (atau Brand Approval brand terkait)"}</dd>
-            {original && <><dt className="text-slate-500">Membatalkan</dt><dd className="col-span-2"><Link className="text-indigo-700 underline" href={`/penyesuaian/${original.id}`}>{original.nomor}</Link></dd></>}
-            {reversal.length > 0 && <><dt className="text-slate-500">Catatan balik</dt><dd className="col-span-2">{reversal.map((r) => <Link key={r.id} className="mr-2 text-indigo-700 underline" href={`/penyesuaian/${r.id}`}>{r.nomor} ({r.status})</Link>)}</dd></>}
-            {paidItems.length > 0 && <><dt className="text-slate-500">Masuk pembayaran</dt><dd className="col-span-2">{paidItems.map((i) => <Link key={i.id} className="mr-2 text-indigo-700 underline" href={`/pembayaran/${i.period_id}`}>{rupiah(i.nominal)}</Link>)}</dd></>}
+            {original && <><dt className="text-slate-500">Membatalkan</dt><dd className="col-span-2"><Link prefetch={false} className="text-indigo-700 underline" href={`/penyesuaian/${original.id}`}>{original.nomor}</Link></dd></>}
+            {reversal.length > 0 && <><dt className="text-slate-500">Catatan balik</dt><dd className="col-span-2">{reversal.map((r) => <Link prefetch={false} key={r.id} className="mr-2 text-indigo-700 underline" href={`/penyesuaian/${r.id}`}>{r.nomor} ({r.status})</Link>)}</dd></>}
+            {paidItems.length > 0 && <><dt className="text-slate-500">Masuk pembayaran</dt><dd className="col-span-2">{paidItems.map((i) => <Link prefetch={false} key={i.id} className="mr-2 text-indigo-700 underline" href={`/pembayaran/${i.period_id}`}>{rupiah(i.nominal)}</Link>)}</dd></>}
           </dl>
         </Card>
         <div className="space-y-5">

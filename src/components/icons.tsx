@@ -1,0 +1,79 @@
+/**
+ * Ikon & ornamen live streaming (Dokumen Revisi poin 8–9).
+ * Satu ikon per fungsi, dipakai konsisten di seluruh aplikasi.
+ */
+import type { ReactNode } from "react";
+import {
+  Mic, Settings2, Video, CalendarDays, Clock, Eye, Heart, ShoppingCart, TrendingUp, BadgeCheck,
+  AlertTriangle, CheckCircle2, UserX, Users, Radio, Coffee, Wallet, ClipboardCheck, FileText,
+} from "lucide-react";
+import { SLOT_KELAS, type SlotKelas } from "@/lib/domain/slot";
+
+export const Ikon = {
+  host: Mic, op: Settings2, sesi: Video, studio: Video, jadwal: CalendarDays, jam: Clock,
+  penonton: Eye, likes: Heart, keranjang: ShoppingCart, gmv: TrendingUp, senior: BadgeCheck,
+  peringatan: AlertTriangle, ok: CheckCircle2, kosong: UserX, orang: Users, live: Radio, standby: Coffee,
+  fee: Wallet, approval: ClipboardCheck, dokumen: FileText,
+} as const;
+
+export function IconLabel({ icon: I, children, className }: { icon: (typeof Ikon)[keyof typeof Ikon]; children: ReactNode; className?: string }) {
+  return (
+    <span className={"inline-flex items-center gap-1 " + (className ?? "")}>
+      <I className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      {children}
+    </span>
+  );
+}
+
+/** Badge "LIVE" merah berdenyut: hanya untuk sesi yang sedang berjalan. */
+export function LiveBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+      <span className="relative flex h-1.5 w-1.5">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
+        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-white" />
+      </span>
+      Live
+    </span>
+  );
+}
+
+export function SlotChip({ kelas }: { kelas: SlotKelas }) {
+  const k = SLOT_KELAS[kelas];
+  const I = kelas === "kosong" ? AlertTriangle : kelas === "tanpa_host" ? UserX : kelas === "batal" ? null : CheckCircle2;
+  return (
+    <span className={"inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 " + k.chip}>
+      {I && <I className="h-3 w-3" aria-hidden />}
+      {k.label}
+    </span>
+  );
+}
+
+/** Aksen platform: TikTok hitam–cyan–magenta, Shopee oranye, lainnya netral. */
+export function platformAksen(nama: string) {
+  const n = nama.toLowerCase();
+  if (n.includes("tiktok")) return { chip: "bg-slate-900 text-white ring-1 ring-cyan-400 shadow-[2px_0_0_0_#ec4899]", garis: "border-l-slate-900" };
+  if (n.includes("shopee")) return { chip: "bg-orange-500 text-white ring-1 ring-orange-600", garis: "border-l-orange-500" };
+  return { chip: "bg-slate-100 text-slate-700 ring-1 ring-slate-200", garis: "border-l-slate-300" };
+}
+
+export function PlatformChip({ nama }: { nama: string }) {
+  return <span className={"inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-semibold " + platformAksen(nama).chip}>{nama}</span>;
+}
+
+/** Avatar inisial: identitas orang. */
+export function Avatar({ nama, size = "sm" }: { nama: string; size?: "sm" | "md" }) {
+  const ini = nama.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+  let h = 0;
+  for (const c of nama) h = (h * 31 + c.charCodeAt(0)) % 360;
+  const dim = size === "md" ? "h-8 w-8 text-xs" : "h-5 w-5 text-[9px]";
+  return (
+    <span className={"inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white " + dim} style={{ backgroundColor: `hsl(${h} 55% 45%)` }} aria-hidden>
+      {ini}
+    </span>
+  );
+}
+
+export function Orang({ nama }: { nama: string }) {
+  return <span className="inline-flex items-center gap-1"><Avatar nama={nama} />{nama}</span>;
+}

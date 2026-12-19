@@ -63,7 +63,7 @@ export default async function LaporanAdj({ searchParams }: { searchParams: Promi
               <Td className="text-xs">{Object.entries(p.jenis).map(([j, n]) => `${jenisLabel(j)} ×${n}`).join(", ")}</Td>
               <Td>{num(p.jam, 2)}</Td>
               <Td>{rupiah(p.rp)}</Td>
-              <Td><Link className="text-xs text-indigo-700 hover:underline" href={`/penyesuaian?orang=${uid}`}>Lihat</Link></Td>
+              <Td><Link prefetch={false} className="text-xs text-indigo-700 hover:underline" href={`/penyesuaian?orang=${uid}`}>Lihat</Link></Td>
             </tr>
           ))}
         </Table>

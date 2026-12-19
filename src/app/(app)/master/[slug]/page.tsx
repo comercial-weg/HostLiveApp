@@ -96,7 +96,7 @@ function EditForm({ cfg, row, opts }: { cfg: MasterConfig; row: Rec | null; opts
       )}
       <div className="flex gap-2">
         <Submit>{row ? "Simpan perubahan" : "Tambah"}</Submit>
-        <Link href={`/master/${cfg.slug}`} className={btn.secondary}>Batal</Link>
+        <Link prefetch={false} href={`/master/${cfg.slug}`} className={btn.secondary}>Batal</Link>
       </div>
     </Form>
   );
@@ -179,7 +179,7 @@ export default async function MasterPage({
               <Td className="whitespace-nowrap">
                 {manage && (
                   <div className="flex flex-wrap gap-1">
-                    <Link className={btn.small} href={`/master/${cfg.slug}?edit=${r.id}`}>Ubah</Link>
+                    <Link prefetch={false} className={btn.small} href={`/master/${cfg.slug}?edit=${r.id}`}>Ubah</Link>
                     {hasAktif && (
                       <ActionButton action={toggleActiveAction} fields={{ _slug: cfg.slug, _id: String(r.id) }}>
                         {r.aktif ? "Nonaktifkan" : "Aktifkan"}

@@ -25,8 +25,8 @@ export default async function KetersediaanPage({ searchParams }: { searchParams:
         desc={`Minggu ${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))}. Form dibuka Rabu, mohon diisi sebelum Jumat siang.`}
         actions={
           <>
-            <Link className={btn.secondary} href={`/ketersediaan?minggu=${addDays(monday, -7)}`}>← Minggu lalu</Link>
-            <Link className={btn.secondary} href={`/ketersediaan?minggu=${addDays(monday, 7)}`}>Minggu depan →</Link>
+            <Link prefetch={false} className={btn.secondary} href={`/ketersediaan?minggu=${addDays(monday, -7)}`}>← Minggu lalu</Link>
+            <Link prefetch={false} className={btn.secondary} href={`/ketersediaan?minggu=${addDays(monday, 7)}`}>Minggu depan →</Link>
           </>
         }
       />

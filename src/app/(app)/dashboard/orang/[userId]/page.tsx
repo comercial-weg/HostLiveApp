@@ -28,7 +28,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         desc="Dibanding periode sebelumnya dan median tim. Data fee dan biaya tidak ditampilkan di halaman ini."
         actions={
           <>
-            <Link className={btn.secondary} href={`/dashboard?${filterQuery(f)}`}>← Dashboard</Link>
+            <Link prefetch={false} className={btn.secondary} href={`/dashboard?${filterQuery(f)}`}>← Dashboard</Link>
             <a className={btn.secondary} href={`/api/analytics/orang?${filterQuery(f, { user: userId })}`}>Ekspor Excel</a>
           </>
         }

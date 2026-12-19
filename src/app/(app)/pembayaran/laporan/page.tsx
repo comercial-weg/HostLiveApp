@@ -94,7 +94,7 @@ export default async function LaporanPembayaran({ searchParams }: { searchParams
           <Table head={["Nomor", "Periode", "Brand", "Jenis", "Total", "Status", "Tanggal bayar"]} empty={!reqs.length}>
             {reqs.map(({ r, p }) => (
               <tr key={r.id}>
-                <Td><Link href={`/pembayaran/${p.id}#req-${r.id}`} className="text-indigo-700 hover:underline">{r.nomor_dokumen}{r.revisi ? ` rev.${r.revisi}` : ""}</Link></Td>
+                <Td><Link prefetch={false} href={`/pembayaran/${p.id}#req-${r.id}`} className="text-indigo-700 hover:underline">{r.nomor_dokumen}{r.revisi ? ` rev.${r.revisi}` : ""}</Link></Td>
                 <Td>{fmtDate(p.tgl_mulai)}–{fmtDate(p.tgl_selesai)}</Td>
                 <Td>{ctx.L.brandName(r.brand_id)}</Td>
                 <Td>{REQ_JENIS_LABEL[r.jenis] ?? r.jenis}</Td>

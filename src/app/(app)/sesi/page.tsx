@@ -39,7 +39,7 @@ export default async function SesiPage() {
   return (
     <div className="mx-auto max-w-lg">
       <PageHeader title="Sesi & Absen" desc={`${fmtDate(today, true)} · waktu server WIB`} />
-      {!mine.length && <Alert tone="blue">Tidak ada sesi hari ini atau dua hari ke depan. Lihat <Link className="underline" href="/saya/jadwal">jadwal saya</Link>.</Alert>}
+      {!mine.length && <Alert tone="blue">Tidak ada sesi hari ini atau dua hari ke depan. Lihat <Link prefetch={false} className="underline" href="/saya/jadwal">jadwal saya</Link>.</Alert>}
       <div className="space-y-3">
         {mine.map(({ a, s }) => {
           const myLogs = logs.filter((l) => l.assignment_id === a.id && l.aktif);
@@ -83,16 +83,16 @@ export default async function SesiPage() {
                     <div className="rounded-lg bg-slate-100 px-3 py-3 text-center text-sm text-slate-500">Check-in dibuka {st.checkin_buka_menit} menit sebelum sesi</div>
                 )}
                 <div className="grid grid-cols-2 gap-2">
-                  <Link href={`/sesi/${s.id}/checklist`} className={btn.secondary + " py-3"}>
+                  <Link prefetch={false} href={`/sesi/${s.id}/checklist`} className={btn.secondary + " py-3"}>
                     ✅ Checklist {checklist ? <Badge tone={checklist.status === "lengkap" ? "green" : "amber"}>{checklist.status.replace(/_/g, " ")}</Badge> : null}
                   </Link>
-                  <Link href={`/sesi/${s.id}/laporan`} className={btn.secondary + " py-3"}>
+                  <Link prefetch={false} href={`/sesi/${s.id}/laporan`} className={btn.secondary + " py-3"}>
                     📊 Laporan {report ? <StatusBadge status={report.status} /> : null}
                   </Link>
                 </div>
                 {canOut && (
                   reportOk ? <CheckButton assignmentId={a.id} jenis="pulang" info={info} /> :
-                    <Alert>Isi dan ajukan <Link className="underline" href={`/sesi/${s.id}/laporan`}>laporan tracker</Link> dulu, lalu check-out.</Alert>
+                    <Alert>Isi dan ajukan <Link prefetch={false} className="underline" href={`/sesi/${s.id}/laporan`}>laporan tracker</Link> dulu, lalu check-out.</Alert>
                 )}
               </div>
               <div className="mt-2 text-[11px] text-slate-400">{sessionLabel(s, L)}</div>

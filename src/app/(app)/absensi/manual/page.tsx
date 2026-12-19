@@ -23,7 +23,7 @@ export default async function AbsenManualPage({ searchParams }: { searchParams: 
     .sort((x, y) => y.s.mulai_at.localeCompare(x.s.mulai_at));
   return (
     <div className="mx-auto max-w-xl">
-      <PageHeader title="Absen manual" desc="Untuk HP rusak, kamera atau GPS gagal, atau sinyal hilang." actions={<Link className={btn.secondary} href="/absensi">← Absensi</Link>} />
+      <PageHeader title="Absen manual" desc="Untuk HP rusak, kamera atau GPS gagal, atau sinyal hilang." actions={<Link prefetch={false} className={btn.secondary} href="/absensi">← Absensi</Link>} />
       <Alert>Absen manual wajib diisi alasan dan bukti pengganti (foto dari HP OP atau screenshot live), ditandai &quot;manual&quot; di laporan, dan tercatat di jejak audit. Frekuensinya dipantau per orang dan per Koordinator.</Alert>
       <Card className="mt-4">
         <Form action={manualAction} className="space-y-3">

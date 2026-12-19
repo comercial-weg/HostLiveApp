@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { all, find } from "@/lib/db";
+import { all, find, isQuotaError } from "@/lib/db";
+import { perluKeputusan, slotKelas } from "@/lib/domain/slot";
+import { Ikon, IconLabel, LiveBadge, Orang, PlatformChip, SlotChip } from "@/components/icons";
 import { can, canSeeBrand, hasRole, ownOnly } from "@/lib/rbac";
 import { loadLookups, sessionLabel } from "@/lib/domain/common";
 import { KEPUTUSAN_SLOT, isActiveAssignment, suggestCandidates } from "@/lib/domain/schedule";
@@ -29,8 +31,17 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
   const canApprove = hasRole(u, "super_admin") || (hasRole(u, "brand_approval") && canSeeBrand(u, s.brand_id));
   const needHost = active.filter((a) => a.peran === "host").length < (s.butuh_host ?? 1);
   const needOp = active.filter((a) => a.peran === "op").length < (s.butuh_op ?? 0);
+  const kelas = slotKelas(s, active.filter((a) => a.peran === "host").length, active.filter((a) => a.peran === "op").length);
+  // Usulan kandidat dihitung terpisah: kalau gagal (mis. kuota Sheets), halaman tetap tampil.
+  let candError = "";
   const [hostCands, opCands] = canManage
-    ? await Promise.all([suggestCandidates(s.id, "host"), (s.butuh_op ?? 0) > 0 ? suggestCandidates(s.id, "op") : Promise.resolve([])])
+    ? await Promise.all([suggestCandidates(s.id, "host"), (s.butuh_op ?? 0) > 0 ? suggestCandidates(s.id, "op") : Promise.resolve([])]).catch((e) => {
+        console.error("[jadwal/sesi] usulan kandidat gagal:", e);
+        candError = isQuotaError(e)
+          ? "Usulan kandidat belum bisa dimuat karena Google Sheets sedang sibuk. Muat ulang halaman sebentar lagi."
+          : "Usulan kandidat belum bisa dimuat. Muat ulang halaman; jika berulang, hubungi admin.";
+        return [[], []] as Awaited<ReturnType<typeof suggestCandidates>>[];
+      })
     : [[], []];
 
   return (
@@ -38,13 +49,14 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
       <PageHeader
         title="Detail slot"
         desc={sessionLabel(s, L)}
-        actions={<Link className={btn.secondary} href={`/jadwal?brand=${s.brand_id}&minggu=${week?.tgl_mulai_minggu ?? ""}`}>← Kembali ke minggu</Link>}
+        actions={<Link prefetch={false} className={btn.secondary} href={`/jadwal?brand=${s.brand_id}&minggu=${week?.tgl_mulai_minggu ?? ""}`}>← Kembali ke minggu</Link>}
       />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Info slot">
           <dl className="space-y-1 text-sm">
-            <div>Status: <StatusBadge status={s.status} /></div>
-            <div>Studio: {L.studioName(s.studio_id)}</div>
+            <div className="flex flex-wrap items-center gap-1">Status: <StatusBadge status={s.status} /> <SlotChip kelas={kelas} />{s.status === "berjalan" && <LiveBadge />}</div>
+            <div className="flex items-center gap-1">Platform: <PlatformChip nama={L.platformName(s.platform_id)} /></div>
+            <div><IconLabel icon={Ikon.studio}>Studio: {L.studioName(s.studio_id)}</IconLabel></div>
             <div>Kebutuhan: {s.butuh_host ?? 1} host{(s.butuh_op ?? 0) > 0 ? `, ${s.butuh_op} OP` : ""}</div>
             <div>Jadwal minggu: <StatusBadge status={week?.status ?? "-"} /></div>
             {s.campaign_id && <div><Badge tone="violet">Hari kampanye</Badge></div>}
@@ -68,8 +80,8 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
               const hasLogs = logs.some((l) => l.assignment_id === a.id && l.aktif);
               return (
                 <tr key={a.id} className={isActiveAssignment(a) ? "" : "opacity-50"}>
-                  <Td className="font-medium">{L.userName(a.user_id)}</Td>
-                  <Td>{a.peran.toUpperCase()}</Td>
+                  <Td className="font-medium"><Orang nama={L.userName(a.user_id)} /></Td>
+                  <Td><IconLabel icon={a.peran === "host" ? Ikon.host : Ikon.op}>{a.peran.toUpperCase()}</IconLabel></Td>
                   <Td><StatusBadge status={a.status} /></Td>
                   <Td>
                     <div className="space-y-1">
@@ -101,6 +113,7 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           {([["host", needHost, hostCands], ["op", needOp, opCands]] as const).filter(([, need]) => need).map(([peran, , cands]) => (
             <Card key={peran} title={`Tugaskan ${peran.toUpperCase()} — usulan sistem`}>
+              {candError && <Alert tone="amber">{candError}</Alert>}
               <Form action={assignAction} className="space-y-2">
                 <input type="hidden" name="session_id" value={s.id} />
                 <input type="hidden" name="peran" value={peran} />
@@ -138,7 +151,11 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
         </div>
       )}
 
-      {canManage && s.status === "kosong" && (
+      {canManage && kelas === "tanpa_op" && (
+        <div className="mt-4"><Alert tone="blue">Host sudah terisi. OP tidak wajib, jadi slot ini tidak perlu keputusan slot kosong; OP bisa ditambahkan kapan saja.</Alert></div>
+      )}
+
+      {canManage && perluKeputusan(kelas) && (
         <Card title="Keputusan slot kosong" className="mt-4">
           <p className="mb-2 text-xs text-slate-500">Jadwal tidak bisa terbit sebelum setiap slot kosong diberi keputusan. &quot;Dikosongkan&quot; butuh persetujuan Brand Approval.</p>
           <Form action={decisionAction} className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]">

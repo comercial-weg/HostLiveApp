@@ -417,7 +417,7 @@ export async function runReminders() {
       }
     }
     // Slot kosong H-2 jam → Koordinator dan Manager.
-    if (s.status === "kosong" && start - now <= 2 * 3_600_000 && start > now && !sent.has(`k2:${s.id}`)) {
+    if (asg.filter((a) => a.peran === "host").length < (s.butuh_host ?? 1) && ["kosong", "terjadwal"].includes(s.status) && start - now <= 2 * 3_600_000 && start > now && !sent.has(`k2:${s.id}`)) {
       const targets = [...koordinator, ...(await usersWithRole("manager"))];
       await notify(targets, "slot_kosong", { ref: `k2:${s.id}`, brand: L.brandName(s.brand_id), minggu: fmtDate(s.tanggal), jumlah: 1, jam: sessionMinutes(s) / 60 }, { link: `/jadwal/sesi/${s.id}` });
       n++;

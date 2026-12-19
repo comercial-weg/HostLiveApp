@@ -70,7 +70,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <input type="date" name="sampai" defaultValue={sp.sampai} className={input} />
           <div className="flex gap-2">
             <button className={btn.secondary}>Filter</button>
-            <Link href="/audit" className={btn.ghost}>Reset</Link>
+            <Link prefetch={false} href="/audit" className={btn.ghost}>Reset</Link>
           </div>
         </form>
       </Card>
@@ -86,7 +86,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 <Td className="text-xs">
                   {l.entitas}
                   <br />
-                  <Link href={`/audit?id=${l.entitas_id}`} className="font-mono text-indigo-700 hover:underline">{l.entitas_id}</Link>
+                  <Link prefetch={false} href={`/audit?id=${l.entitas_id}`} className="font-mono text-indigo-700 hover:underline">{l.entitas_id}</Link>
                 </Td>
                 <Td className="text-xs">
                   {l.aksi === "buat" ? (
@@ -110,9 +110,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         </Table>
         {pages > 1 && (
           <div className="mt-3 flex items-center gap-2 text-sm">
-            {page > 1 && <Link className={btn.small} href={qs(page - 1)}>← Sebelumnya</Link>}
+            {page > 1 && <Link prefetch={false} className={btn.small} href={qs(page - 1)}>← Sebelumnya</Link>}
             <span className="text-slate-500">Halaman {page} dari {pages}</span>
-            {page < pages && <Link className={btn.small} href={qs(page + 1)}>Berikutnya →</Link>}
+            {page < pages && <Link prefetch={false} className={btn.small} href={qs(page + 1)}>Berikutnya →</Link>}
           </div>
         )}
       </Card>

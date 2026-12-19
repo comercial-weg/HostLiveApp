@@ -576,7 +576,7 @@ export function operational(raw: Raw, rows: SessionRow[], f: Filters) {
 
 export function emptySlots(raw: Raw, rows: SessionRow[], slotAvgAll = slotStats(raw)) {
   const list = rows
-    .filter((x) => x.s.status !== "batal" && (x.s.status === "kosong" || Boolean(x.s.keputusan_slot_kosong) || (nz(x.s.butuh_host) > 0 && x.hosts.length === 0)))
+    .filter((x) => x.s.status !== "batal" && (x.hosts.length < (x.s.butuh_host ?? 1) || (Boolean(x.s.keputusan_slot_kosong) && x.hosts.length === 0)))
     .map((x) => {
       const jam = (new Date(x.s.selesai_at).getTime() - new Date(x.s.mulai_at).getTime()) / 3_600_000;
       const avg = slotAvgAll.get(slotKey(x.s))?.gmv_jam ?? null;

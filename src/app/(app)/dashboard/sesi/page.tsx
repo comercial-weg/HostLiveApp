@@ -40,18 +40,18 @@ export default async function DrillDown({ searchParams }: { searchParams: Promis
   const base = { ...f, ...(personal ? { user: "" } : {}) };
   return (
     <div>
-      <PageHeader title="Daftar sesi pembentuk angka" desc={`${rows.length} sesi · GMV ${rupiah(sum.gmv)} · ${num(sum.jam, 1)} jam live terverifikasi`} actions={<Link href={`/dashboard?${filterQuery(base)}`} className="text-sm text-indigo-700 hover:underline">← Dashboard</Link>} />
+      <PageHeader title="Daftar sesi pembentuk angka" desc={`${rows.length} sesi · GMV ${rupiah(sum.gmv)} · ${num(sum.jam, 1)} jam live terverifikasi`} actions={<Link prefetch={false} href={`/dashboard?${filterQuery(base)}`} className="text-sm text-indigo-700 hover:underline">← Dashboard</Link>} />
       <FilterBar f={f} L={L} brandIds={u.brandIds} action="/dashboard/sesi" showPeople={!personal} extra={status ? { status } : {}} />
       <div className="mb-3 flex flex-wrap gap-1">
         {STATUS.map((s) => (
-          <Link key={s.key} href={`/dashboard/sesi?${filterQuery(base, s.key ? { status: s.key } : {})}`} className={cx("rounded-full border px-3 py-1 text-xs", status === s.key ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-600")}>{s.label}</Link>
+          <Link prefetch={false} key={s.key} href={`/dashboard/sesi?${filterQuery(base, s.key ? { status: s.key } : {})}`} className={cx("rounded-full border px-3 py-1 text-xs", status === s.key ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-600")}>{s.label}</Link>
         ))}
       </div>
       <Card>
         <Table head={["Sesi", "Host / OP", "Status sesi", "Laporan", "GMV", "Views", "Pesanan", "GMV/jam", "Indeks slot", "Konversi"]} empty={!rows.length}>
           {rows.map((x) => (
             <tr key={x.s.id}>
-              <Td><Link className="text-indigo-700 hover:underline" href={personal ? `/sesi/${x.s.id}/laporan` : `/tracker/${x.s.id}`}>{sessionLabel(x.s, L)}</Link></Td>
+              <Td><Link prefetch={false} className="text-indigo-700 hover:underline" href={personal ? `/sesi/${x.s.id}/laporan` : `/tracker/${x.s.id}`}>{sessionLabel(x.s, L)}</Link></Td>
               <Td className="text-xs">{x.asg.map((a) => `${L.userName(a.user_id)}${a.peran === "op" ? " (OP)" : ""}`).join(", ") || "-"}</Td>
               <Td><StatusBadge status={x.s.status} /></Td>
               <Td><StatusBadge status={x.r?.status ?? "belum_diisi"} /></Td>

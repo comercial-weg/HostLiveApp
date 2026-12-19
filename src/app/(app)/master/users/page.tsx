@@ -64,7 +64,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             return (
               <tr key={x.id}>
                 <Td>
-                  <Link href={`/master/users/${x.id}`} className="font-medium text-indigo-700 hover:underline">{x.nama_lengkap}</Link>
+                  <Link prefetch={false} href={`/master/users/${x.id}`} className="font-medium text-indigo-700 hover:underline">{x.nama_lengkap}</Link>
                   {x.nama_panggilan && <div className="text-xs text-slate-500">{x.nama_panggilan}</div>}
                 </Td>
                 <Td className="text-xs">{x.no_wa}<br />{x.email}</Td>

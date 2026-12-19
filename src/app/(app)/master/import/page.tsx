@@ -25,7 +25,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
       {admin && (
         <div className="flex gap-2">
           {(["akun", "produk"] as const).map((k) => (
-            <Link key={k} href={`/master/import?jenis=${k}`} className={cx(jenis === k ? btn.primary : btn.secondary)}>
+            <Link prefetch={false} key={k} href={`/master/import?jenis=${k}`} className={cx(jenis === k ? btn.primary : btn.secondary)}>
               {k === "akun" ? "Akun + profil host/OP" : "Produk"}
             </Link>
           ))}

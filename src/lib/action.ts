@@ -1,3 +1,7 @@
+import { isQuotaError } from "@/lib/db/driver";
+
+export const PESAN_SIBUK = "Sistem sedang sibuk karena batas akses Google Sheets. Data Anda belum tersimpan; isian tetap ada. Tunggu sebentar lalu tekan simpan lagi.";
+
 export type ActionResult = { ok: boolean; error?: string; message?: string; redirect?: string; data?: unknown };
 
 /** Membungkus server action: galat aturan bisnis ditampilkan ke pengguna, bukan crash. */
@@ -8,6 +12,10 @@ export function safe<A extends unknown[]>(fn: (...a: A) => Promise<ActionResult 
     } catch (e) {
       // redirect() dari Next dilempar sebagai error khusus; teruskan.
       if (e && typeof e === "object" && "digest" in e && String((e as { digest: string }).digest).startsWith("NEXT_")) throw e;
+      if (isQuotaError(e)) {
+        console.warn("[kuota] aksi gagal setelah dicoba ulang:", (e as Error)?.message);
+        return { ok: false, error: PESAN_SIBUK };
+      }
       console.error(e);
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }

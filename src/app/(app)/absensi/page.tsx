@@ -91,10 +91,10 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
         desc={`${fmtDate(tanggal, true)} · ${shown.length} penugasan`}
         actions={
           <>
-            <Link className={btn.secondary} href={q({ tanggal: addDays(tanggal, -1) })}>←</Link>
-            <Link className={btn.secondary} href={q({ tanggal: todayWib() })}>Hari ini</Link>
-            <Link className={btn.secondary} href={q({ tanggal: addDays(tanggal, 1) })}>→</Link>
-            {canVerify && <Link className={btn.primary} href="/absensi/manual">+ Absen manual</Link>}
+            <Link prefetch={false} className={btn.secondary} href={q({ tanggal: addDays(tanggal, -1) })}>←</Link>
+            <Link prefetch={false} className={btn.secondary} href={q({ tanggal: todayWib() })}>Hari ini</Link>
+            <Link prefetch={false} className={btn.secondary} href={q({ tanggal: addDays(tanggal, 1) })}>→</Link>
+            {canVerify && <Link prefetch={false} className={btn.primary} href="/absensi/manual">+ Absen manual</Link>}
           </>
         }
       />
@@ -153,7 +153,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
                         </Form>
                       </details>
                     )}
-                    {canVerify && <Link className="mt-2 inline-block text-indigo-700 underline" href={`/absensi/manual?assignment=${a.id}`}>Absen manual</Link>}
+                    {canVerify && <Link prefetch={false} className="mt-2 inline-block text-indigo-700 underline" href={`/absensi/manual?assignment=${a.id}`}>Absen manual</Link>}
                   </div>
                 </div>
               </Card>

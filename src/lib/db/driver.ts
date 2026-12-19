@@ -46,20 +46,37 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * sudah diterapkan dan mengulang akan menggandakan baris.
  */
 export async function withRetry<R>(fn: () => Promise<R>, kind: "read" | "write"): Promise<R> {
-  const delays = [600, 1500, 3000, 5000];
+  // Kuota Sheets dihitung per menit, jadi jeda dibuat cukup panjang (total ±30 detik)
+  // supaya permintaan berikutnya jatuh di jendela menit yang baru.
+  const quotaDelays = [1000, 2500, 5000, 9000, 13000];
+  const transientDelays = [600, 1500, 3000];
   for (let i = 0; ; i++) {
     try {
       return await fn();
     } catch (e) {
       const st = errStatus(e);
       const code = (e as { code?: string })?.code;
-      const quota = st === 429 || /quota|rate limit/i.test(String((e as Error)?.message));
+      const quota = isQuotaError(e) || st === 429;
       const transient = kind === "read" && (st >= 500 || code === "ECONNRESET" || code === "ETIMEDOUT");
       if (!(quota || transient)) throw e;
+      const delays = quota ? quotaDelays : transientDelays;
+      if (quota) {
+        g.__hlQuotaHits = (g.__hlQuotaHits ?? 0) + 1;
+        console.warn(`[kuota] Google Sheets menolak (${kind}), percobaan ${i + 1}; total kejadian di instance ini: ${g.__hlQuotaHits}`);
+      }
       if (i >= delays.length) throw quota ? new DbBusyError(e) : e;
-      await sleep(delays[i] + Math.floor(Math.random() * 400));
+      await sleep(delays[i] + Math.floor(Math.random() * 600));
     }
   }
+}
+
+const g = globalThis as unknown as { __hlQuotaHits?: number };
+
+/** Galat kuota/rate limit dari Google (apa pun bentuk objeknya). */
+export function isQuotaError(e: unknown): boolean {
+  if (!e) return false;
+  if (e instanceof Error && e.name === "DbBusyError") return true;
+  return errStatus(e) === 429 || /quota exceeded|rate limit|RESOURCE_EXHAUSTED|too many requests/i.test(String((e as Error)?.message ?? e));
 }
 
 // ── Google Sheets ──────────────────────────────────────────────────────────

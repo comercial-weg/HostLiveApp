@@ -66,7 +66,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
       <PageHeader
         title="Checklist kesiapan"
         desc={`${sessionLabel(session, L)} · ${L.studioName(session.studio_id)}`}
-        actions={<Link href={`/sesi/${id}/laporan`} className="text-sm text-indigo-700 hover:underline">Laporan sesi →</Link>}
+        actions={<Link prefetch={false} href={`/sesi/${id}/laporan`} className="text-sm text-indigo-700 hover:underline">Laporan sesi →</Link>}
       />
       {ringkas && <Alert tone="blue">Sesi tanpa OP: host mengisi checklist versi ringkas sendiri.</Alert>}
       {section("pra_live", "Sebelum live", groups)}

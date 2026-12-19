@@ -38,7 +38,7 @@ export default async function TrackerDetail({ params }: { params: Promise<{ id: 
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Verifikasi laporan" desc={`${sessionLabel(s, L)} · ${L.studioName(s.studio_id)}`} actions={<Link href="/tracker" className="text-sm text-indigo-700 hover:underline">← Kembali ke antrian</Link>} />
+      <PageHeader title="Verifikasi laporan" desc={`${sessionLabel(s, L)} · ${L.studioName(s.studio_id)}`} actions={<Link prefetch={false} href="/tracker" className="text-sm text-indigo-700 hover:underline">← Kembali ke antrian</Link>} />
       <Card>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           Status: <StatusBadge status={r?.status ?? "belum_diisi"} /> <ReportBadges r={r} hasOp={hasOp} />
@@ -123,7 +123,7 @@ export default async function TrackerDetail({ params }: { params: Promise<{ id: 
         </div>
       )}
       {r?.status === "diverifikasi" && (
-        <Alert tone="green">Laporan terkunci. Koreksi lewat <Link className="underline" href={`/penyesuaian/baru?report=${r.id}&jenis=koreksi_tracker`}>Catatan Manual</Link>.</Alert>
+        <Alert tone="green">Laporan terkunci. Koreksi lewat <Link prefetch={false} className="underline" href={`/penyesuaian/baru?report=${r.id}&jenis=koreksi_tracker`}>Catatan Manual</Link>.</Alert>
       )}
     </div>
   );

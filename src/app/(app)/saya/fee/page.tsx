@@ -198,7 +198,7 @@ export default async function FeeSaya() {
           </details>
         )}
       </Card>
-      <p className="text-xs text-slate-500">Butuh koreksi lain? Lihat <Link href="/penyesuaian" className="text-indigo-700 underline">Catatan manual</Link>.</p>
+      <p className="text-xs text-slate-500">Butuh koreksi lain? Lihat <Link prefetch={false} href="/penyesuaian" className="text-indigo-700 underline">Catatan manual</Link>.</p>
     </div>
   );
 }

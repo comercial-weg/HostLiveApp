@@ -6,52 +6,55 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
   const f = (feature: Feature, level = "L") => can(u, feature, level);
   const worker = isHostOrOp(u);
   const mgr = hasRole(u, "super_admin", "manager", "koordinator", "brand_approval");
+  // Sidebar dikelompokkan per fungsi (Dokumen Revisi poin 8). `icon` adalah
+  // nama ikon di src/components/nav-links.tsx (satu ikon per fungsi).
   const groups: { group: string; items: (NavItem | false)[] }[] = [
     {
       group: "Utama",
       items: [
-        { href: "/", label: "Beranda", icon: "🏠", mobile: true },
-        worker && { href: "/sesi", label: "Sesi & Absen", icon: "📸", mobile: true },
-        worker && { href: "/saya/jadwal", label: "Jadwal Saya", icon: "🗓️", mobile: true },
-        { href: "/notifikasi", label: unread ? `Notifikasi (${unread})` : "Notifikasi", icon: "🔔", mobile: !worker },
+        { href: "/", label: "Beranda", icon: "beranda", mobile: true },
+        { href: "/notifikasi", label: unread ? `Notifikasi (${unread})` : "Notifikasi", icon: "notifikasi", mobile: !worker },
       ],
     },
     {
       group: "Jadwal",
       items: [
-        mgr && f("jadwal") && { href: "/jadwal", label: "Susun & Approval Jadwal", icon: "🧩" },
-        f("pengajuan") && { href: "/pengajuan", label: worker && !mgr ? "Izin, Libur, Tukar" : "Pengajuan Izin & Tukar", icon: "📝" },
-        worker && { href: "/ketersediaan", label: "Ketersediaan", icon: "✅" },
+        worker && { href: "/saya/jadwal", label: "Jadwal Saya", icon: "jadwal", mobile: true },
+        mgr && f("jadwal") && { href: "/jadwal", label: "Susun & Approval Jadwal", icon: "susun" },
+        worker && { href: "/ketersediaan", label: "Ketersediaan", icon: "ketersediaan" },
+        worker && !mgr && f("pengajuan") && { href: "/pengajuan", label: "Izin, Libur, Tukar", icon: "pengajuan" },
       ],
     },
     {
-      group: "Operasional Live",
+      group: "Sesi & Laporan",
       items: [
-        hasRole(u, "super_admin", "manager", "koordinator", "brand_approval", "finance", "hr") && f("absensi") && { href: "/absensi", label: "Absensi", icon: "🕒" },
-        hasRole(u, "super_admin", "manager", "koordinator", "brand_approval") && { href: "/tracker", label: "Tracker & Verifikasi", icon: "📊" },
+        worker && { href: "/sesi", label: "Sesi & Absen", icon: "sesi", mobile: true },
+        hasRole(u, "super_admin", "manager", "koordinator", "brand_approval", "finance", "hr") && f("absensi") && { href: "/absensi", label: "Absensi", icon: "absensi" },
+        hasRole(u, "super_admin", "manager", "koordinator", "brand_approval") && { href: "/tracker", label: "Tracker & Verifikasi", icon: "tracker" },
+        f("dashboard") && { href: "/dashboard", label: worker && !mgr ? "Performa Saya" : "Dashboard", icon: "dashboard", mobile: !worker },
+        f("leaderboard") && { href: "/leaderboard", label: "Leaderboard", icon: "leaderboard" },
       ],
     },
     {
-      group: "Analisa",
+      group: "Approval",
       items: [
-        f("dashboard") && { href: "/dashboard", label: worker && !mgr ? "Performa Saya" : "Dashboard", icon: "📈", mobile: !worker },
-        f("leaderboard") && { href: "/leaderboard", label: "Leaderboard", icon: "🏆" },
+        mgr && f("pengajuan") && { href: "/pengajuan", label: "Pengajuan Izin & Tukar", icon: "pengajuan" },
+        f("adjustment") && { href: "/penyesuaian", label: "Catatan Manual", icon: "catatan" },
       ],
     },
     {
-      group: "Pembayaran",
+      group: "Fee & Pembayaran",
       items: [
-        hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr", "signatory", "brand_approval") && { href: "/pembayaran", label: "Pembayaran", icon: "💰" },
-        hasRole(u, "host_freelance", "op_freelance", "host_inhouse", "op_inhouse") && { href: "/saya/fee", label: hasRole(u, "host_freelance") ? "Fee Saya" : "Pembayaran Saya", icon: "💵", mobile: true },
-        f("adjustment") && { href: "/penyesuaian", label: "Catatan Manual", icon: "🧾" },
+        hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr", "signatory", "brand_approval") && { href: "/pembayaran", label: "Pembayaran", icon: "pembayaran" },
+        hasRole(u, "host_freelance", "op_freelance", "host_inhouse", "op_inhouse") && { href: "/saya/fee", label: hasRole(u, "host_freelance") ? "Fee Saya" : "Pembayaran Saya", icon: "fee", mobile: true },
       ],
     },
     {
-      group: "Admin",
+      group: "Pengaturan",
       items: [
-        f("master") && { href: "/master", label: "Data Master", icon: "🗂️" },
-        !f("master") && hasRole(u, "brand_approval") && { href: "/master/products", label: "Produk", icon: "📦" },
-        f("audit") && { href: "/audit", label: "Log Audit", icon: "🔍" },
+        f("master") && { href: "/master", label: "Data Master", icon: "master" },
+        !f("master") && hasRole(u, "brand_approval") && { href: "/master/products", label: "Produk", icon: "produk" },
+        f("audit") && { href: "/audit", label: "Log Audit", icon: "audit" },
       ],
     },
   ];

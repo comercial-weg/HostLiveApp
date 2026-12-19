@@ -112,21 +112,21 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 
 export function LinkBtn({ href, children, kind = "secondary" }: { href: string; children: ReactNode; kind?: keyof typeof btn }) {
   return (
-    <Link href={href} className={btn[kind]}>
+    <Link prefetch={false} href={href} className={btn[kind]}>
       {children}
     </Link>
   );
 }
 
-export function Stat({ label, value, sub, href }: { label: string; value: ReactNode; sub?: ReactNode; href?: string }) {
+export function Stat({ label, value, sub, href, icon }: { label: string; value: ReactNode; sub?: ReactNode; href?: string; icon?: ReactNode }) {
   const body = (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="text-xs text-slate-500">{label}</div>
+      <div className="flex items-center gap-1.5 text-xs text-slate-500">{icon}{label}</div>
       <div className="mt-1 text-2xl font-semibold text-slate-900">{value}</div>
       {sub && <div className="mt-1 text-xs text-slate-500">{sub}</div>}
     </div>
   );
-  return href ? <Link href={href} className="block hover:opacity-90">{body}</Link> : body;
+  return href ? <Link prefetch={false} href={href} className="block hover:opacity-90">{body}</Link> : body;
 }
 
 export function Alert({ children, tone = "amber" }: { children: ReactNode; tone?: "amber" | "red" | "green" | "blue" }) {

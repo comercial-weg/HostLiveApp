@@ -4,9 +4,11 @@ import { navFor } from "@/lib/nav";
 import { where } from "@/lib/db";
 import { ROLE_NAMES } from "@/lib/rbac";
 import { logoutAction } from "./actions";
-import { NavLinks } from "@/components/nav-links";
+import { NavIcon, NavLinks } from "@/components/nav-links";
 
 export const dynamic = "force-dynamic";
+/** Beri waktu coba ulang saat Google Sheets kena batas kuota (Vercel memotong di 10 detik secara bawaan). */
+export const maxDuration = 60;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
@@ -17,7 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen lg:flex">
       <aside className="no-print hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:block">
         <div className="sticky top-0 flex h-screen flex-col">
-          <Link href="/" className="flex items-center gap-2 border-b border-slate-200 px-5 py-4">
+          <Link prefetch={false} href="/" className="flex items-center gap-2 border-b border-slate-200 px-5 py-4">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-indigo-600 text-sm font-bold text-white">HL</span>
             <span className="font-semibold">Host Live</span>
           </Link>
@@ -35,7 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </aside>
       <div className="min-w-0 flex-1">
         <header className="no-print sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
-          <Link href="/" className="flex items-center gap-2">
+          <Link prefetch={false} href="/" className="flex items-center gap-2">
             <span className="grid h-7 w-7 place-items-center rounded-lg bg-indigo-600 text-xs font-bold text-white">HL</span>
             <span className="font-semibold">Host Live</span>
           </Link>
@@ -53,8 +55,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <main className="mx-auto max-w-7xl px-4 pb-24 pt-5 lg:px-8 lg:pb-10">{children}</main>
         <nav className="no-print fixed inset-x-0 bottom-0 z-20 grid border-t border-slate-200 bg-white lg:hidden" style={{ gridTemplateColumns: `repeat(${mobile.length}, minmax(0,1fr))` }}>
           {mobile.map((i) => (
-            <Link key={i.href} href={i.href} className="flex flex-col items-center py-2 text-[11px] text-slate-600">
-              <span className="text-lg leading-none">{i.icon}</span>
+            <Link prefetch={false} key={i.href} href={i.href} className="flex flex-col items-center py-2 text-[11px] text-slate-600">
+              <NavIcon name={i.icon} className="h-5 w-5" />
               <span className="mt-0.5 truncate">{i.label.replace(/ \(\d+\)$/, "")}</span>
             </Link>
           ))}

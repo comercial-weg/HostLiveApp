@@ -77,7 +77,7 @@ export function Heatmap({
                 );
                 return (
                   <td key={h} className="p-0.5">
-                    {v !== null && href ? <Link href={href(d, h)}>{cell}</Link> : cell}
+                    {v !== null && href ? <Link prefetch={false} href={href(d, h)}>{cell}</Link> : cell}
                   </td>
                 );
               })}
@@ -108,7 +108,7 @@ export function BarList({ items, format = (n) => fmt(n) }: { items: { label: Rea
             {i.sub && <div className="mt-0.5 text-[11px] text-slate-500">{i.sub}</div>}
           </div>
         );
-        return <li key={idx}>{i.href ? <Link href={i.href} className="block hover:opacity-80">{body}</Link> : body}</li>;
+        return <li key={idx}>{i.href ? <Link prefetch={false} href={i.href} className="block hover:opacity-80">{body}</Link> : body}</li>;
       })}
     </ul>
   );
