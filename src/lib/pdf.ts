@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { randomBytes } from "crypto";
 import { all, insert } from "./db";
 import { getSettings } from "./settings";
-import { fmtDateTime } from "./time";
+import { fmtDate, fmtDateTime } from "./time";
 
 /**
  * Pembuat PDF bersama. Prinsip 6: setiap PDF digenerate dari data yang sudah
@@ -153,7 +153,7 @@ export class Pdf {
   }
 
   /** Blok tanda tangan: persetujuan digital dicetak sebagai nama, jabatan, dan waktu setuju. */
-  signatures(blocks: { peran: string; nama: string; jabatan: string; waktu?: string; keputusan?: string }[]) {
+  signatures(blocks: { peran: string; nama: string; jabatan: string; waktu?: string; keputusan?: string; jalur?: "sistem" | "basah" }[]) {
     const d = this.doc;
     const perRow = Math.min(blocks.length, 3) || 1;
     const w = this.width / perRow;
@@ -163,7 +163,11 @@ export class Pdf {
       blocks.slice(i, i + perRow).forEach((b, j) => {
         const x = this.left + j * w;
         d.font("Helvetica").fontSize(8).text(b.peran, x, y, { width: w - 10, align: "center" });
-        const status = b.waktu ? `${b.keputusan === "tolak" ? "DITOLAK" : "DISETUJUI"} DIGITAL\n${fmtDateTime(b.waktu)}` : "";
+        const status = !b.waktu
+          ? ""
+          : b.jalur === "basah"
+            ? `TANDA TANGAN BASAH\n${fmtDate(b.waktu)} (berkas di sistem)`
+            : `${b.keputusan === "tolak" ? "DITOLAK" : "DISETUJUI"} DIGITAL\n${fmtDateTime(b.waktu)}`;
         d.fontSize(7).fillColor(b.keputusan === "tolak" ? "#b91c1c" : "#047857").text(status, x, y + 18, { width: w - 10, align: "center" });
         d.fillColor("#000");
         d.font("Helvetica-Bold").fontSize(8).text(b.nama || "(………………)", x, y + 50, { width: w - 10, align: "center", underline: true });

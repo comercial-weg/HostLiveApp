@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { actorOf, requireUser } from "@/lib/auth";
 import { ActionResult, safe, str } from "@/lib/action";
 import { saveFile } from "@/lib/storage";
-import { advancePeriod, computePeriod, createPeriod, decideRequest, markPaid, submitPeriod } from "@/lib/domain/payment";
+import { WET_FILE_MAX, WET_FILE_TYPES, advancePeriod, approveWetSignature, computePeriod, createPeriod, decideRequest, markPaid, submitPeriod } from "@/lib/domain/payment";
 
 export const createPeriodAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser();
@@ -53,4 +53,28 @@ export const paidAction = safe(async (_p: ActionResult | null, fd: FormData) => 
   await markPaid(u, str(fd, "request_id"), { file_url: url, tanggal_bayar: str(fd, "tanggal_bayar") }, await actorOf(u));
   revalidatePath("/pembayaran", "layout");
   return { ok: true, message: "Pembayaran tercatat." };
+});
+
+/** Revisi poin 5: unggah form bertanda tangan basah → semua penandatangan yang menunggu tercatat setuju. */
+export const wetApprovalAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const u = await requireUser();
+  const requestId = str(fd, "request_id");
+  const file = fd.get("berkas");
+  if (!(file instanceof File) || !file.size) return { ok: false, error: "Unggah hasil scan/foto form yang sudah ditandatangani" };
+  if (file.size > WET_FILE_MAX) return { ok: false, error: "File maksimal 8 MB" };
+  if (!WET_FILE_TYPES.includes(file.type)) return { ok: false, error: "Format file harus gambar (JPG/PNG/WEBP/HEIC) atau PDF" };
+  const tanggal: Record<string, string> = {};
+  for (const [k, v] of fd.entries()) if (k.startsWith("tgl_") && typeof v === "string") tanggal[k.slice(4)] = v;
+  const r = await approveWetSignature(
+    u,
+    requestId,
+    {
+      tanggal,
+      tanggalSemua: str(fd, "tanggal_semua"),
+      saveFile: async () => saveFile(Buffer.from(await file.arrayBuffer()), `ttd-basah-${requestId}-${file.name}`, file.type),
+    },
+    await actorOf(u),
+  );
+  revalidatePath("/pembayaran", "layout");
+  return { ok: true, message: `Form bertanda tangan basah tersimpan; ${r.approved} penandatangan tercatat setuju.` };
 });

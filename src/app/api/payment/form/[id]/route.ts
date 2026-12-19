@@ -2,7 +2,7 @@ import { all, find } from "@/lib/db";
 import { Pdf, pdfResponse, rp, terbilang } from "@/lib/pdf";
 import { getSettings } from "@/lib/settings";
 import { fmtDate, todayWib, wibParts } from "@/lib/time";
-import { JENIS_JAM_LABEL, REQ_JENIS_LABEL, formRows, loadCtx } from "@/lib/domain/payment";
+import { JENIS_JAM_LABEL, REQ_JENIS_LABEL, formRows, jalurOf, loadCtx } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
 import { HttpError, PERAN_TTD, handle, paymentUser } from "../../_lib";
 
@@ -37,7 +37,7 @@ export function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
         { key: "tanggal", label: "Tanggal", width: 11 },
         { key: "nama", label: "Description", width: 14 },
         { key: "brand", label: "Brand/Division", width: 9 },
-        { key: "peran", label: "Notes", width: 5, align: "center" },
+        { key: "peran", label: "Peran", width: 5, align: "center" },
         { key: "durasi", label: "Duration", width: 7, align: "right" },
         { key: "tarif", label: "Fee/Hour", width: 8, align: "right" },
         { key: "nominal", label: "Nominal", width: 9, align: "right" },
@@ -69,8 +69,13 @@ export function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
         jabatan: a.jabatan_snapshot,
         waktu: a.keputusan ? a.waktu : undefined,
         keputusan: a.keputusan,
+        jalur: jalurOf(a.jalur),
       })),
     );
+    if (jalurOf(req.jalur_approval) === "basah") {
+      pdf.doc.moveDown(0.5);
+      pdf.text("Catatan: persetujuan yang bertanda \"TANDA TANGAN BASAH\" dilakukan di form cetak; hasil scan form bertanda tangan tersimpan di sistem pada pengajuan ini.", { size: 8 });
+    }
     const buf = await pdf.finish({ jenis: "form_pembayaran", sumber_tabel: "payment_requests", sumber_id: req.id, actorId: u.id });
     return pdfResponse(buf, `${req.nomor_dokumen}.pdf`);
   });

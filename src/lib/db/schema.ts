@@ -176,6 +176,8 @@ export const TABLES = {
   payment_requests: {
     period_id: "s", brand_id: "s", jenis: "s", nomor_dokumen: "s", revisi: "n",
     total: "n", status: "s", diajukan_oleh: "s", diajukan_at: "t", catatan_tolak: "s",
+    // Revisi poin 5: jalur approval ("sistem" | "basah"; kosong = sistem) dan berkas form bertanda tangan basah.
+    jalur_approval: "s", berkas_ttd: "s",
   },
   payment_items: {
     request_id: "s", period_id: "s", user_id: "s", assignment_id: "s", rate_id: "s",
@@ -186,6 +188,8 @@ export const TABLES = {
   payment_approvals: {
     request_id: "s", urutan: "n", signatory_id: "s", user_id: "s", nama_snapshot: "s",
     jabatan_snapshot: "s", peran_ttd: "s", keputusan: "s", catatan: "s", waktu: "t",
+    // Revisi poin 5: "sistem" | "basah" (kosong = sistem).
+    jalur: "s",
   },
   payment_proofs: { request_id: "s", user_id: "s", file_url: "s", tanggal_bayar: "s", diunggah_oleh: "s" },
   adjustments: {

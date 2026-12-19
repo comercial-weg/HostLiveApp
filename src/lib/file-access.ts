@@ -9,6 +9,10 @@ import { SessionUser, isManagerial } from "./rbac";
  */
 export async function canAccessFile(u: SessionUser, url: string): Promise<boolean> {
   if (isManagerial(u)) return true;
+  // Penandatangan (tanpa peran pengelola) boleh membuka form bertanda tangan basah pengajuan yang mencantumkan dirinya.
+  const [requests, approvals] = await Promise.all([all("payment_requests"), all("payment_approvals")]);
+  const wetReq = requests.filter((r) => r.berkas_ttd === url).map((r) => r.id);
+  if (wetReq.length && approvals.some((a) => a.user_id === u.id && wetReq.includes(a.request_id))) return true;
   const [assignments, logs, evidence, reports, leaves, adjustments, proofs, items] = await Promise.all([
     all("session_assignments"),
     all("attendance_logs"),

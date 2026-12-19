@@ -7,9 +7,9 @@ import { Alert, Badge, Card, Field, PageHeader, Stat, StatusBadge, Table, Td, bt
 import { ActionButton, Form, Submit } from "@/components/form";
 import {
   JENIS_JAM_LABEL, PAYMENT_ROLES, RECOMPUTE_OK, REQ_JENIS_LABEL, canActOn, canFinance, canManagePayment, formRows,
-  itemMeta, latestRequests, loadCtx, nextPending, periodAssignments, sumNominal, approverRequestIds } from "@/lib/domain/payment";
+  itemMeta, latestRequests, loadCtx, nextPending, periodAssignments, sumNominal, approverRequestIds, canUploadWetSignature, jalurOf } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
-import { advanceAction, computeAction, decideAction, paidAction, submitAction } from "../actions";
+import { advanceAction, computeAction, decideAction, paidAction, submitAction, wetApprovalAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +33,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
   );
   const manage = canManagePayment(u);
   const finance = canFinance(u);
+  const wetUploader = canUploadWetSignature(u);
   const asg = periodAssignments(p, ctx).filter((x) => visible(ctx.session.get(x.a.session_id)?.brand_id ?? ""));
   const notEligible = asg.filter((x) => x.reasons.length);
   const paidAssignments = new Set(items.map((i) => i.assignment_id).filter(Boolean));
@@ -103,6 +104,11 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
               const next = nextPending(aps);
               const myTurn = latest.has(r.id) && next && ["diajukan", "disetujui_sebagian"].includes(r.status) && canActOn(u, next);
               const pr = proofs.filter((x) => x.request_id === r.id);
+              const pendingAps = aps.filter((a) => !a.keputusan);
+              const approvalOpen = latest.has(r.id) && ["diajukan", "disetujui_sebagian"].includes(r.status) && pendingAps.length > 0;
+              const signed = aps.filter((a) => a.peran_ttd !== "diajukan" && a.keputusan === "setuju");
+              const wetCount = signed.filter((a) => jalurOf(a.jalur) === "basah").length;
+              const fullyApproved = ["disetujui", "dibayar"].includes(r.status);
               return (
                 <div key={r.id} id={`req-${r.id}`} className={`rounded-lg border p-3 ${latest.has(r.id) ? "border-slate-200" : "border-dashed border-slate-200 opacity-70"}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -110,6 +116,16 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                       <div className="font-medium">{r.nomor_dokumen}{r.revisi ? ` · revisi ${r.revisi}` : ""} <StatusBadge status={r.status} /></div>
                       <div className="text-xs text-slate-500">{ctx.L.brandName(r.brand_id)} · {REQ_JENIS_LABEL[r.jenis] ?? r.jenis} · {rupiah(r.total)} · diajukan {ctx.L.userName(r.diajukan_oleh)} {fmtDateTime(r.diajukan_at)}</div>
                       {r.catatan_tolak && <div className="mt-1 text-xs text-rose-700">Ditolak: {r.catatan_tolak}</div>}
+                      {fullyApproved && (
+                        <div className="mt-1 text-xs">
+                          {jalurOf(r.jalur_approval) === "basah" ? (
+                            <Badge tone="violet">{wetCount < signed.length ? "Disetujui lewat sistem + tanda tangan basah" : "Disetujui lewat tanda tangan basah"}</Badge>
+                          ) : (
+                            <Badge tone="green">Disetujui lewat sistem</Badge>
+                          )}
+                          {r.berkas_ttd && <> <a className="text-indigo-700 underline" href={r.berkas_ttd} target="_blank">lihat berkas</a></>}
+                        </div>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-1">
                       <a className={btn.small} href={`/api/payment/form/${r.id}`} target="_blank">PDF Form</a>
@@ -121,7 +137,23 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                     {aps.map((a) => (
                       <li key={a.id} className={`rounded border px-2 py-1 ${a.id === next?.id ? "border-amber-300 bg-amber-50" : "border-slate-100"}`}>
                         <span className="text-slate-500">{a.peran_ttd || "disetujui"}:</span> {a.nama_snapshot || "-"} <span className="text-slate-400">({a.jabatan_snapshot})</span>
-                        <div>{a.keputusan ? <><StatusBadge status={a.keputusan === "setuju" ? "disetujui" : "ditolak"} /> {fmtDateTime(a.waktu)}</> : a.id === next?.id ? "menunggu" : "—"}</div>
+                        <div>
+                          {a.keputusan ? (
+                            <>
+                              <StatusBadge status={a.keputusan === "setuju" ? "disetujui" : "ditolak"} />{" "}
+                              {jalurOf(a.jalur) === "basah" ? fmtDate(a.waktu) : fmtDateTime(a.waktu)}
+                            </>
+                          ) : a.id === next?.id ? "menunggu" : "—"}
+                        </div>
+                        {a.keputusan === "setuju" && a.peran_ttd !== "diajukan" && (
+                          <div className="text-[11px]">
+                            {jalurOf(a.jalur) === "basah" ? (
+                              <>Disetujui lewat tanda tangan basah{r.berkas_ttd ? <> (<a className="text-indigo-700 underline" href={r.berkas_ttd} target="_blank">lihat berkas</a>)</> : null}</>
+                            ) : (
+                              <span className="text-slate-500">Disetujui lewat sistem</span>
+                            )}
+                          </div>
+                        )}
                         {a.catatan && <div className="text-slate-500">{a.catatan}</div>}
                       </li>
                     ))}
@@ -133,6 +165,31 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                       <Submit name="keputusan" value="setuju">Setujui</Submit>
                       <Submit name="keputusan" value="tolak" kind="danger">Tolak</Submit>
                     </Form>
+                  )}
+                  {approvalOpen && wetUploader && (
+                    <div className="mt-3 rounded-md border border-indigo-100 bg-indigo-50/50 p-3">
+                      <div className="text-sm font-medium">Approval tanda tangan basah</div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Alternatif selain persetujuan lewat sistem: 1. Unduh <a className="text-indigo-700 underline" href={`/api/payment/form/${r.id}`} target="_blank">PDF Form</a>.
+                        2. Minta tanda tangan basah dari penandatangan yang masih menunggu. 3. Unggah hasil scan/foto form yang sudah ditandatangani.
+                        Setelah diunggah, semua penandatangan yang masih menunggu ({pendingAps.map((a) => a.nama_snapshot || "-").join(", ")}) tercatat setuju lewat tanda tangan basah; persetujuan lewat sistem yang sudah ada tetap tercatat.
+                      </p>
+                      <Form action={wetApprovalAction} className="mt-2 space-y-2" confirm="Catat semua penandatangan yang menunggu sebagai sudah menandatangani form basah?">
+                        <input type="hidden" name="request_id" value={r.id} />
+                        <div className="grid gap-2 sm:grid-cols-3">
+                          {pendingAps.map((a) => (
+                            <Field key={a.id} label={`Tgl tanda tangan ${a.nama_snapshot || "-"}`}>
+                              <input type="date" name={`tgl_${a.id}`} defaultValue={todayWib()} max={todayWib()} className={input} />
+                            </Field>
+                          ))}
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-3 sm:items-end">
+                          <Field label="Atau satu tanggal untuk semua (opsional)"><input type="date" name="tanggal_semua" max={todayWib()} className={input} /></Field>
+                          <Field label="Scan/foto form bertanda tangan"><input type="file" name="berkas" accept="image/*,application/pdf" className={input} required /></Field>
+                          <Submit>Unggah & catat disetujui</Submit>
+                        </div>
+                      </Form>
+                    </div>
                   )}
                   {finance && r.status === "disetujui" && latest.has(r.id) && (
                     <Form action={paidAction} className="mt-3 grid gap-2 sm:grid-cols-3 sm:items-end">

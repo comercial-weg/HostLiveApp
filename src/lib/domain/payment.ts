@@ -578,7 +578,7 @@ export async function decideRequest(u: SessionUser, requestId: string, keputusan
     await update(
       "payment_approvals",
       ap.id,
-      { keputusan, catatan: catatan.trim() + actingFor, waktu: nowIso(), nama_snapshot: sig?.nama || ap.nama_snapshot, jabatan_snapshot: sig?.jabatan || ap.jabatan_snapshot },
+      { keputusan, jalur: "sistem", catatan: catatan.trim() + actingFor, waktu: nowIso(), nama_snapshot: sig?.nama || ap.nama_snapshot, jabatan_snapshot: sig?.jabatan || ap.jabatan_snapshot },
       actor,
       keputusan,
     );
@@ -589,18 +589,118 @@ export async function decideRequest(u: SessionUser, requestId: string, keputusan
       await notify([req.diajukan_oleh], "approval_menunggu", { dokumen: `Form ${req.nomor_dokumen} DITOLAK: ${catatan.trim()}` }, { link: `/pembayaran/${p.id}` });
       return;
     }
-    const remaining = aps.filter((a) => !a.keputusan && a.id !== ap.id);
-    if (remaining.length) {
-      await update("payment_requests", req.id, { status: "disetujui_sebagian" }, actor, "setujui sebagian");
-      if (remaining[0].user_id) await notify([remaining[0].user_id], "approval_menunggu", { dokumen: `Form Pembayaran ${req.nomor_dokumen}` }, { link: `/pembayaran/${p.id}` });
-      return;
+    await advanceAfterApproval(req, p, aps.filter((a) => !a.keputusan && a.id !== ap.id), {}, actor);
+  });
+}
+
+/**
+ * Langkah status setelah satu/lebih persetujuan tercatat (dipakai jalur sistem
+ * maupun tanda tangan basah): masih ada yang menunggu → disetujui sebagian dan
+ * beri tahu penandatangan berikutnya; semua selesai → disetujui, beri tahu
+ * Finance, dan periode ikut disetujui bila semua pengajuannya sudah disetujui.
+ */
+async function advanceAfterApproval(
+  req: Row<"payment_requests">,
+  p: Row<"payment_periods">,
+  remaining: Row<"payment_approvals">[],
+  extra: Partial<Row<"payment_requests">>,
+  actor: Actor,
+) {
+  if (remaining.length) {
+    await update("payment_requests", req.id, { ...extra, status: "disetujui_sebagian" }, actor, "setujui sebagian");
+    if (remaining[0].user_id) await notify([remaining[0].user_id], "approval_menunggu", { dokumen: `Form Pembayaran ${req.nomor_dokumen}` }, { link: `/pembayaran/${p.id}` });
+    return;
+  }
+  await update("payment_requests", req.id, { ...extra, status: "disetujui" }, actor, "setujui");
+  await notify(await usersWithRole("finance"), "approval_menunggu", { dokumen: `Pembayaran ${req.nomor_dokumen} siap dibayar` }, { link: `/pembayaran/${p.id}` });
+  const latest = latestRequests(await all("payment_requests", { fresh: true }), p.id);
+  if (latest.every((r) => ["disetujui", "dibayar"].includes(r.status))) {
+    await update("payment_periods", p.id, { status: "disetujui" }, actor, "disetujui");
+  }
+}
+
+// ── Approval tanda tangan basah (revisi poin 5) ───────────────────────────
+//
+// Aturan anti setuju dobel: jalur basah hanya melengkapi penandatangan yang
+// MASIH menunggu (persetujuan digital yang sudah ada tetap tercatat "sistem").
+// Hanya untuk pengajuan terbaru yang berstatus diajukan/disetujui sebagian,
+// diproses di antrean "payment" yang sama dengan tombol Setujui sehingga
+// tidak bisa balapan. Setelah itu tidak ada lagi yang menunggu, jadi tombol
+// Setujui digital hilang dan unggah basah kedua ditolak.
+
+export type JalurApproval = "sistem" | "basah";
+
+/** Baris lama (kolom kosong) dibaca sebagai "sistem". */
+export function jalurOf(v: string | null | undefined): JalurApproval {
+  return v === "basah" ? "basah" : "sistem";
+}
+
+/** Yang boleh mengunggah form bertanda tangan basah: Koordinator (pengaju), Finance, Super Admin. */
+export function canUploadWetSignature(u: SessionUser) {
+  return hasRole(u, "super_admin", "koordinator", "finance");
+}
+
+export const WET_FILE_MAX = 8 * 1024 * 1024;
+export const WET_FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif", "application/pdf"];
+
+/** Waktu tersimpan untuk tanggal tanda tangan: hari ini → jam sekarang, lainnya → 12:00 WIB. */
+function signedAtIso(date: string) {
+  return date === todayWib() ? nowIso() : new Date(`${date}T12:00:00+07:00`).toISOString();
+}
+
+export async function approveWetSignature(
+  u: SessionUser,
+  requestId: string,
+  input: { tanggal: Record<string, string>; tanggalSemua?: string; saveFile: () => Promise<string> },
+  actor: Actor,
+) {
+  if (!canUploadWetSignature(u)) throw new RuleError("Hanya Koordinator, Finance, atau Super Admin yang mengunggah form bertanda tangan basah");
+  return serialize("payment", async () => {
+    const req = await findOrThrow("payment_requests", requestId);
+    if (!["diajukan", "disetujui_sebagian"].includes(req.status)) throw new RuleError(`Pengajuan berstatus ${req.status.replace(/_/g, " ")}; tidak ada persetujuan yang menunggu`);
+    const latest = latestRequests(await all("payment_requests", { fresh: true }), req.period_id);
+    if (!latest.some((r) => r.id === req.id)) throw new RuleError("Pengajuan ini sudah digantikan revisi yang lebih baru");
+    const aps = (await all("payment_approvals", { fresh: true })).filter((a) => a.request_id === requestId).sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
+    const pending = aps.filter((a) => !a.keputusan);
+    if (!pending.length) throw new RuleError("Semua penandatangan sudah menyetujui");
+    const today = todayWib();
+    const minDate = req.diajukan_at ? wibParts(req.diajukan_at).date : "";
+    const dates = new Map<string, string>();
+    for (const a of pending) {
+      const d = (input.tanggalSemua || input.tanggal[a.id] || "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new RuleError(`Isi tanggal tanda tangan ${a.nama_snapshot || "penandatangan"}`);
+      if (d > today) throw new RuleError(`Tanggal tanda tangan ${a.nama_snapshot} tidak boleh setelah hari ini`);
+      if (minDate && d < minDate) throw new RuleError(`Tanggal tanda tangan ${a.nama_snapshot} sebelum tanggal pengajuan (${fmtDate(minDate)})`);
+      dates.set(a.id, d);
     }
-    await update("payment_requests", req.id, { status: "disetujui" }, actor, "setujui");
-    await notify(await usersWithRole("finance"), "approval_menunggu", { dokumen: `Pembayaran ${req.nomor_dokumen} siap dibayar` }, { link: `/pembayaran/${p.id}` });
-    const latest = latestRequests(await all("payment_requests", { fresh: true }), p.id);
-    if (latest.every((r) => ["disetujui", "dibayar"].includes(r.status))) {
-      await update("payment_periods", p.id, { status: "disetujui" }, actor, "disetujui");
-    }
+    // File baru disimpan setelah semua pemeriksaan lolos (tidak ada berkas yatim).
+    const url = await input.saveFile();
+    if (!url) throw new RuleError("Unggah hasil scan/foto form yang sudah ditandatangani");
+    const sigs = new Map((await all("signatories")).map((s) => [s.id, s]));
+    const uploadedAt = nowIso();
+    // Aturan 9: salin nama dan jabatan saat menyetujui (sama seperti jalur sistem).
+    await updateWhere(
+      "payment_approvals",
+      pending.map((a) => a.id),
+      (cur) => {
+        if (cur.keputusan) return null;
+        const sig = cur.signatory_id ? sigs.get(cur.signatory_id) : undefined;
+        const d = dates.get(cur.id)!;
+        return {
+          keputusan: "setuju",
+          waktu: signedAtIso(d),
+          jalur: "basah",
+          catatan: `Tanda tangan basah ${fmtDate(d)} · diunggah oleh ${u.nama} ${fmtDate(wibParts(uploadedAt).date)}`,
+          nama_snapshot: sig?.nama || cur.nama_snapshot,
+          jabatan_snapshot: sig?.jabatan || cur.jabatan_snapshot,
+        };
+      },
+      actor,
+      "setuju (tanda tangan basah)",
+    );
+    const p = await findOrThrow("payment_periods", req.period_id);
+    await advanceAfterApproval(req, p, [], { jalur_approval: "basah", berkas_ttd: url }, actor);
+    return { approved: pending.length, url };
   });
 }
 
