@@ -148,12 +148,15 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
           <Form action={saveReportAction} className="space-y-4">
             <input type="hidden" name="session_id" value={id} />
             <OcrProvider initial={ocrInitial} evidenceCount={evidence.length}>
-            <OcrPanel
-              sessionId={id}
-              enabled={ocrEnabled()}
-              labels={Object.fromEntries(REPORT_FIELDS.map((f) => [f.key, f.label]))}
-              evidenceSlots={3 - evidence.length}
-            />
+            {/* Panel baca foto hanya tampil bila ANTHROPIC_API_KEY diisi; tanpa itu form murni manual. */}
+            {ocrEnabled() && (
+              <OcrPanel
+                sessionId={id}
+                enabled
+                labels={Object.fromEntries(REPORT_FIELDS.map((f) => [f.key, f.label]))}
+                evidenceSlots={3 - evidence.length}
+              />
+            )}
             <div className="grid grid-cols-2 gap-3">
               <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Mulai siaran aktual *</span>
                 <input type="datetime-local" name="mulai_aktual" className={input} defaultValue={toLocal(report?.mulai_aktual || session.mulai_at)} /></label>
