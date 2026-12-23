@@ -12,6 +12,23 @@ body {
   .no-print {
     display: none !important;
   }
+  /* Tabel jadwal (poin 10): cetak landscape, header/kolom tidak lagi sticky. */
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+  .jadwal-grid th,
+  .jadwal-grid td {
+    position: static !important;
+  }
+  .jadwal-grid table {
+    min-width: 0 !important;
+    font-size: 9px;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 /* Tombol pilih file yang konsisten di semua form unggah */

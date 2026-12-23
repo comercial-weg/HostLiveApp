@@ -1,4 +1,5 @@
 import { perluKeputusan, slotKelas, type SlotKelas } from "./slot";
+import { templatesForDate } from "./skema";
 import "server-only";
 import {
   Actor, Row, RuleError, all, find, findOrThrow, insert, insertMany, serialize, update, updateWhere, where,
@@ -43,6 +44,49 @@ export async function findWeek(brandId: string, monday: string) {
   return (await where("schedule_weeks", (w) => w.brand_id === brandId && w.tgl_mulai_minggu === monday))[0];
 }
 
+type TemplateRow = Row<"slot_templates">;
+type CampaignRow = Row<"campaigns">;
+
+/** Baris slot (tanpa week_id) untuk satu brand pada satu tanggal, mengikuti skema tanggal itu (poin 10). */
+export function sessionRowsForDate(brandId: string, date: string, templates: TemplateRow[], campaigns: CampaignRow[]) {
+  const pick = templatesForDate(templates, campaigns, brandId, date);
+  const camp = pick.ev?.camp;
+  const rows: Partial<Row<"live_sessions">>[] = pick.templates
+    .slice()
+    .sort((a, b) => a.jam_mulai.localeCompare(b.jam_mulai))
+    .map((t) => ({
+      brand_id: brandId, platform_id: t.platform_id, studio_id: t.studio_id,
+      campaign_id: camp?.id ?? "", tanggal: date, ...sessionRange(date, t.jam_mulai, t.jam_selesai),
+      butuh_host: t.butuh_host ?? 1, butuh_op: t.butuh_op ?? 0, status: "kosong",
+    }));
+  if (camp && !pick.pakaiEvent) {
+    // Brand tanpa template event: template reguler + slot tambahan kampanye.
+    // Entri bisa berupa objek SlotTambahan atau teks "22:00-02:00" (form Data Master).
+    const brandTpl = templates.filter((t) => t.brand_id === brandId && t.aktif);
+    const extra = ((Array.isArray(camp.slot_tambahan) ? camp.slot_tambahan : []) as (SlotTambahan | string)[])
+      .map((x) => {
+        if (typeof x !== "string") return x;
+        const [jam_mulai, jam_selesai] = x.split("-").map((v) => v.trim());
+        return jam_mulai && jam_selesai ? { jam_mulai, jam_selesai } : null;
+      })
+      .filter(Boolean) as SlotTambahan[];
+    for (const x of extra) {
+      if (x.brand_id && x.brand_id !== brandId) continue;
+      const platforms = x.platform_id ? [x.platform_id] : [...new Set(pick.templates.map((t) => t.platform_id))];
+      for (const p of platforms) {
+        const studio = x.studio_id || pick.templates.find((t) => t.platform_id === p)?.studio_id || "";
+        const opAllowed = brandTpl.some((t) => t.butuh_op && t.butuh_op > 0);
+        rows.push({
+          brand_id: brandId, platform_id: p, studio_id: studio, campaign_id: camp.id,
+          tanggal: date, ...sessionRange(date, x.jam_mulai, x.jam_selesai),
+          butuh_host: x.butuh_host ?? 1, butuh_op: opAllowed ? (x.butuh_op ?? 0) : 0, status: "kosong",
+        });
+      }
+    }
+  }
+  return { rows, skema: pick.skema, ev: pick.ev };
+}
+
 export async function generateWeekDraft(brandId: string, monday: string, actor: Actor) {
   monday = mondayOf(monday);
   return serialize(`week:${brandId}`, async () => {
@@ -55,42 +99,55 @@ export async function generateWeekDraft(brandId: string, monday: string, actor: 
     const week = await insert("schedule_weeks", { brand_id: brandId, tgl_mulai_minggu: monday, status: "draf" }, actor);
     const rows: Partial<Row<"live_sessions">>[] = [];
     for (let i = 0; i < 7; i++) {
-      const date = addDays(monday, i);
-      const weekday = (i + 1) % 7;
-      const camp = campaigns.find((c) => c.tgl_mulai <= date && date <= (c.tgl_selesai || c.tgl_mulai));
-      const dayTemplates = templates.filter((t) => Number(t.hari) === weekday);
-      for (const t of dayTemplates) {
-        rows.push({
-          week_id: week.id, brand_id: brandId, platform_id: t.platform_id, studio_id: t.studio_id,
-          campaign_id: camp?.id ?? "", tanggal: date, ...sessionRange(date, t.jam_mulai, t.jam_selesai),
-          butuh_host: t.butuh_host ?? 1, butuh_op: t.butuh_op ?? 0, status: "kosong",
-        });
-      }
-      // Entri bisa berupa objek SlotTambahan atau teks "22:00-02:00" (form Data Master).
-      const extra = ((Array.isArray(camp?.slot_tambahan) ? camp!.slot_tambahan : []) as (SlotTambahan | string)[])
-        .map((x) => {
-          if (typeof x !== "string") return x;
-          const [jam_mulai, jam_selesai] = x.split("-").map((v) => v.trim());
-          return jam_mulai && jam_selesai ? { jam_mulai, jam_selesai } : null;
-        })
-        .filter(Boolean) as SlotTambahan[];
-      for (const x of extra) {
-        if (x.brand_id && x.brand_id !== brandId) continue;
-        const platforms = x.platform_id ? [x.platform_id] : [...new Set(dayTemplates.map((t) => t.platform_id))];
-        for (const p of platforms) {
-          const studio = x.studio_id || dayTemplates.find((t) => t.platform_id === p)?.studio_id || "";
-          const opAllowed = templates.some((t) => t.butuh_op && t.butuh_op > 0);
-          rows.push({
-            week_id: week.id, brand_id: brandId, platform_id: p, studio_id: studio, campaign_id: camp!.id,
-            tanggal: date, ...sessionRange(date, x.jam_mulai, x.jam_selesai),
-            butuh_host: x.butuh_host ?? 1, butuh_op: opAllowed ? (x.butuh_op ?? 0) : 0, status: "kosong",
-          });
-        }
-      }
+      for (const r of sessionRowsForDate(brandId, addDays(monday, i), templates, campaigns).rows) rows.push({ ...r, week_id: week.id });
     }
     await insertMany("live_sessions", rows, actor);
     return { week, jumlah: rows.length, brand: brand.nama };
   });
+}
+
+/**
+ * Menyusun ulang slot satu tanggal dari template skema tanggal itu (poin 10), misalnya
+ * setelah template Payday dibuat padahal draf minggu sudah ada. Slot yang sudah ada
+ * dengan platform dan jam yang sama dipertahankan; slot lain yang belum ada orangnya
+ * dibatalkan; slot lain yang sudah ada orangnya dibiarkan (dilaporkan).
+ */
+export async function applySchemeToDate(weekId: string, date: string, actor: Actor) {
+  const week = await findOrThrow("schedule_weeks", weekId);
+  if (date < week.tgl_mulai_minggu || date > addDays(week.tgl_mulai_minggu, 6)) throw new RuleError("Tanggal di luar minggu jadwal.");
+  if (week.status === "menunggu_approval") throw new RuleError("Jadwal sedang menunggu approval; minta revisi dulu.");
+  return serialize(`week:${week.brand_id}`, async () => {
+    const [templates, campaigns, sessions, assignments] = await Promise.all([
+      where("slot_templates", (t) => t.brand_id === week.brand_id && t.aktif),
+      all("campaigns"),
+      where("live_sessions", (s) => s.week_id === weekId && s.tanggal === date && s.status !== "batal", { fresh: true }),
+      all("session_assignments", { fresh: true }),
+    ]);
+    const { rows, skema } = sessionRowsForDate(week.brand_id, date, templates, campaigns);
+    const key = (x: { platform_id?: string; mulai_at?: string; selesai_at?: string }) => `${x.platform_id}|${x.mulai_at}|${x.selesai_at}`;
+    const want = new Set(rows.map(key));
+    const have = new Set(sessions.map(key));
+    const busy = (id: string) => assignments.some((a) => a.session_id === id && isActiveAssignment(a));
+    const drop = sessions.filter((s) => !want.has(key(s)) && !busy(s.id) && !["berjalan", "selesai"].includes(s.status));
+    const kept = sessions.filter((s) => !want.has(key(s)) && !drop.includes(s));
+    const add = rows.filter((r) => !have.has(key(r))).map((r) => ({ ...r, week_id: weekId }));
+    if (drop.length) {
+      await updateWhere("live_sessions", drop.map((s) => s.id), () => ({ status: "batal", alasan_kosong: `Disusun ulang ke skema ${skema}` }), actor, "susun_ulang");
+    }
+    if (add.length) await insertMany("live_sessions", add, actor);
+    return { ditambah: add.length, dibatalkan: drop.length, dipertahankan: kept.length, skema };
+  });
+}
+
+/** Porsi jam satu orang di sesi multi-host (poin 10.2), mis. Cella 2 jam + April 1 jam. */
+export async function setPorsi(assignmentId: string, porsi: number | null, actor: Actor) {
+  const a = await findOrThrow("session_assignments", assignmentId);
+  const s = await findOrThrow("live_sessions", a.session_id);
+  if (porsi !== null) {
+    if (!(porsi > 0)) throw new RuleError("Porsi jam harus lebih dari 0, atau kosongkan untuk sesi penuh.");
+    if (porsi * 60 > sessionMinutes(s)) throw new RuleError(`Porsi melebihi durasi sesi (${sessionMinutes(s) / 60} jam).`);
+  }
+  return update("session_assignments", a.id, { porsi_jam: porsi }, actor, "porsi");
 }
 
 /** Menyalin jadwal minggu lalu (slot dan penugasan) sebagai draf awal. */
@@ -132,7 +189,10 @@ export async function copyPreviousWeek(brandId: string, monday: string, actor: A
       }
     }
   }
-  return { week, jumlah: created.length, skipped };
+  const eventDates = Array.from({ length: 7 }, (_, i) => addDays(monday, i))
+    .filter((d) => campaigns.some((c) => c.tgl_mulai <= d && d <= (c.tgl_selesai || c.tgl_mulai)))
+    .map((d) => fmtDate(d));
+  return { week, jumlah: created.length, skipped, eventDates };
 }
 
 /** Menambah slot di luar template (misalnya slot tambahan mendadak). */

@@ -94,6 +94,9 @@ export const TABLES = {
   slot_templates: {
     brand_id: "s", platform_id: "s", studio_id: "s", hari: "n", jam_mulai: "s",
     jam_selesai: "s", butuh_host: "n", butuh_op: "n", aktif: "b",
+    // Revisi poin 10: skema sesi (reguler | payday | double_date | ramadan | lainnya; kosong = reguler)
+    // dan hari ke-N event (kosong/0 = setiap hari event). Hari kosong = setiap hari.
+    skema: "s", hari_event: "n",
   },
   campaigns: {
     nama: "s", jenis: "s", tgl_mulai: "s", tgl_selesai: "s",
@@ -111,6 +114,8 @@ export const TABLES = {
   session_assignments: {
     session_id: "s", user_id: "s", peran: "s", status: "s",
     durasi_bayar_menit: "n", menit_terlambat: "n", terverifikasi: "b",
+    // Revisi poin 10: porsi jam untuk sesi multi-host, mis. "Cella(2) + April(1)". Kosong = penuh.
+    porsi_jam: "n",
   },
   availability: {
     user_id: "s", minggu: "s", tanggal: "s", jam_mulai: "s", jam_selesai: "s", preferensi: "s",

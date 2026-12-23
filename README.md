@@ -19,6 +19,14 @@ Web app (PWA, nyaman di HP) untuk mengelola host dan OP live: jadwal, absensi fo
 | M9 Catatan manual | Penyesuaian dengan batas persetujuan, catatan balik, berita acara | `/penyesuaian` |
 | M10 Notifikasi | Notifikasi di aplikasi + WhatsApp/email lewat webhook penyedia | `/notifikasi` |
 
+### Tabel jadwal keseluruhan & skema sesi (revisi poin 10)
+
+- `/jadwal` menampilkan tabel mingguan seperti sheet tim: blok per platform, baris = jam sesi (HOST/OP), kolom = tanggal. Header dan kolom sesi tetap terlihat saat digeser, hari ini disorot, tanggal kampanye diberi badge (PAYDAY, TWINDATE, RAMADAN), sel kosong bergaris putus-putus "Kosong/TBA", dan orang yang bentrok di jam yang sama diberi tanda merah. Filter peran dan cari nama, ringkasan cakupan, ekspor Excel (`/api/schedule/grid?week=<id>`), dan cetak/PDF lewat dialog cetak browser. Kartu per hari tetap ada di bawahnya.
+- **Skema sesi per brand** diatur di *Data Master → Template slot*, tanpa ubah kode: kolom *Skema* (kosong = reguler, atau Payday / Twindate / Ramadan / lainnya) dan *Hari ke- (event)* (1 = hari pertama kampanye, kosong = setiap hari event). Pada tanggal yang masuk *Kalender kampanye*, draf memakai template berskema sama dengan jenis kampanye; brand yang belum punya template event tetap memakai template reguler + slot tambahan kampanye.
+- Draf yang sudah ada bisa disusun ulang per tanggal ("Skema sesi per tanggal" di `/jadwal`): slot sesuai skema ditambah, slot lain yang belum ada orangnya dibatalkan, slot yang sudah berisi orang tidak disentuh.
+- Sesi multi-host: porsi jam per host diisi di detail slot (mis. Cella 2 jam + April 1 jam) dan tampil di tabel. Porsi ini catatan jadwal; perhitungan fee tetap dari absensi.
+- Kolom baru (ditambah di akhir tab): `slot_templates.skema`, `slot_templates.hari_event`, `session_assignments.porsi_jam`. Jalankan setup lagi, atau biarkan driver melebarkan tab otomatis.
+
 M1 Rekrutmen, M2 Onboarding, dan M7 Knowledge base (fase 2–3) sudah punya tabel di skema, tetapi belum punya layar.
 
 ## Menjalankan lokal (tanpa Google)

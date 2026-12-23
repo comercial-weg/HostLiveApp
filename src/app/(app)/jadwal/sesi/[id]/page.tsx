@@ -7,11 +7,11 @@ import { Ikon, IconLabel, LiveBadge, Orang, PlatformChip, SlotChip } from "@/com
 import { can, canSeeBrand, hasRole, ownOnly } from "@/lib/rbac";
 import { loadLookups, sessionLabel } from "@/lib/domain/common";
 import { KEPUTUSAN_SLOT, isActiveAssignment, suggestCandidates } from "@/lib/domain/schedule";
-import { fmtDateTime } from "@/lib/time";
+import { fmtDateTime, wibParts } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, StatusBadge, Table, Td, btn, input, num } from "@/components/ui";
 import { ActionButton, Form, Submit } from "@/components/form";
 import {
-  approveEmptyAction, assignAction, cancelSessionAction, decisionAction, exceptAction, offerAction, unassignAction,
+  approveEmptyAction, assignAction, cancelSessionAction, decisionAction, exceptAction, offerAction, porsiAction, unassignAction,
 } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +58,7 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
             <div className="flex items-center gap-1">Platform: <PlatformChip nama={L.platformName(s.platform_id)} /></div>
             <div><IconLabel icon={Ikon.studio}>Studio: {L.studioName(s.studio_id)}</IconLabel></div>
             <div>Kebutuhan: {s.butuh_host ?? 1} host{(s.butuh_op ?? 0) > 0 ? `, ${s.butuh_op} OP` : ""}</div>
+            {wibParts(s.selesai_at).date !== wibParts(s.mulai_at).date && <div><Badge tone="violet">Selesai dini hari berikutnya</Badge></div>}
             <div>Jadwal minggu: <StatusBadge status={week?.status ?? "-"} /></div>
             {s.campaign_id && <div><Badge tone="violet">Hari kampanye</Badge></div>}
             {s.keputusan_slot_kosong && (
@@ -74,7 +75,10 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
         </Card>
 
         <Card title="Penugasan" className="lg:col-span-2">
-          <Table head={["Nama", "Peran", "Status", "Pelanggaran aturan", ""]} empty={!asg.length}>
+          {active.filter((a) => a.peran === "host").length > 1 && (
+            <p className="mb-2 text-xs text-slate-500">Sesi multi-host: isi porsi jam tiap host (mis. Cella 2 jam + April 1 jam). Kosong = penuh satu sesi. Porsi tampil di tabel jadwal.</p>
+          )}
+          <Table head={["Nama", "Peran", "Porsi jam", "Status", "Pelanggaran aturan", ""]} empty={!asg.length}>
             {asg.map((a) => {
               const vs = violations.filter((v) => v.assignment_id === a.id);
               const hasLogs = logs.some((l) => l.assignment_id === a.id && l.aktif);
@@ -82,6 +86,15 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
                 <tr key={a.id} className={isActiveAssignment(a) ? "" : "opacity-50"}>
                   <Td className="font-medium"><Orang nama={L.userName(a.user_id)} /></Td>
                   <Td><IconLabel icon={a.peran === "host" ? Ikon.host : Ikon.op}>{a.peran.toUpperCase()}</IconLabel></Td>
+                  <Td>
+                    {canManage && isActiveAssignment(a) ? (
+                      <Form action={porsiAction} className="flex items-center gap-1">
+                        <input type="hidden" name="id" value={a.id} />
+                        <input type="number" name="porsi_jam" step="0.5" min="0.5" defaultValue={a.porsi_jam ?? ""} placeholder="penuh" className={input + " w-20 py-1 text-xs"} aria-label="Porsi jam" />
+                        <Submit kind="small">Simpan</Submit>
+                      </Form>
+                    ) : a.porsi_jam ? `${a.porsi_jam} jam` : "penuh"}
+                  </Td>
                   <Td><StatusBadge status={a.status} /></Td>
                   <Td>
                     <div className="space-y-1">

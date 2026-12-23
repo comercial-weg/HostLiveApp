@@ -86,7 +86,19 @@ async function main() {
     for (const [a, b] of [["09:00", "11:00"], ["19:00", "21:00"]]) templates.push({ brand_id: boonaboo.id, platform_id: tiktok.id, studio_id: studio.id, hari: hari % 7, jam_mulai: a, jam_selesai: b, butuh_host: 1, butuh_op: 0, aktif: true });
     templates.push({ brand_id: heymale.id, platform_id: shopee.id, studio_id: studio.id, hari: hari % 7, jam_mulai: "19:00", jam_selesai: "21:00", butuh_host: 1, butuh_op: 0, aktif: true });
   }
+  // Skema event (poin 10): Heylocal Payday hari ke-1 rapat 8 sesi, hari ke-2 berbeda lagi; Twindate 12.12.
+  const tplEvent = (skema: string, hari_event: number | null, jam: string[][], op = 1) =>
+    jam.flatMap(([a, b]) => [tiktok, shopee].map((pl) => ({ brand_id: heylocal.id, skema, hari_event, platform_id: pl.id, studio_id: studio.id, hari: null, jam_mulai: a, jam_selesai: b, butuh_host: 1, butuh_op: op, aktif: true })));
+  templates.push(
+    ...tplEvent("payday", 1, [["23:30", "02:00"], ["09:00", "11:00"], ["11:00", "13:00"], ["13:00", "15:00"], ["15:00", "18:00"], ["18:00", "20:00"], ["20:00", "22:00"], ["22:00", "00:00"]]),
+    ...tplEvent("payday", 2, [["08:00", "11:00"], ["13:00", "15:00"], ["16:00", "18:00"], ["19:00", "22:00"]]),
+    ...tplEvent("double_date", null, [["00:00", "02:00"], ["08:00", "11:00"], ["13:00", "15:00"], ["16:00", "18:00"], ["19:00", "22:00"]]),
+  );
   await insertMany("slot_templates", templates, null);
+  await insertMany("campaigns", [
+    { nama: "Payday Desember 2026", jenis: "payday", tgl_mulai: "2026-12-25", tgl_selesai: "2026-12-26", slot_tambahan: [], transport_aktif: true },
+    { nama: "Twindate 1.1", jenis: "double_date", tgl_mulai: "2027-01-01", tgl_selesai: "2027-01-01", slot_tambahan: [], transport_aktif: false },
+  ], null);
 
   await insertMany("products", [
     { brand_id: heylocal.id, sku: "HL-001", nama: "Gamis Polos", harga_min: 99000, harga_max: 199000, aktif: true },

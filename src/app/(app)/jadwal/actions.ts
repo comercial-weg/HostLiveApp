@@ -6,7 +6,7 @@ import { canSeeBrand, hasRole } from "@/lib/rbac";
 import { ActionResult, numOrNull, safe, str } from "@/lib/action";
 import {
   addSession, approveEmptySlot, approveWeek, assign, cancelSession, copyPreviousWeek, exceptViolation, generateWeekDraft,
-  offerOpenSlot, publishWeek, reviseWeek, setEmptyDecision, submitWeek, unassign, setEmptyDecisionMany, approveEmptyMany,
+  offerOpenSlot, publishWeek, applySchemeToDate, setPorsi, reviseWeek, setEmptyDecision, submitWeek, unassign, setEmptyDecisionMany, approveEmptyMany,
 } from "@/lib/domain/schedule";
 
 async function manager(brandId?: string) {
@@ -35,7 +35,10 @@ export const generateAction = safe(async (_p: ActionResult | null, fd: FormData)
   const mode = str(fd, "mode");
   if (mode === "salin") {
     const r = await copyPreviousWeek(brand, str(fd, "minggu"), await actorOf(u));
-    return done(`Disalin ${r.jumlah} slot dari minggu lalu.${r.skipped.length ? `\nTidak bisa disalin (${r.skipped.length}):\n${r.skipped.slice(0, 10).join("\n")}` : ""}`);
+    return done(
+      `Disalin ${r.jumlah} slot dari minggu lalu.${r.skipped.length ? `\nTidak bisa disalin (${r.skipped.length}):\n${r.skipped.slice(0, 10).join("\n")}` : ""}` +
+        (r.eventDates.length ? `\nMinggu ini ada tanggal event (${r.eventDates.join(", ")}). Pakai "Susun ulang" di Skema sesi per tanggal bila jam sesinya berbeda.` : ""),
+    );
   }
   const r = await generateWeekDraft(brand, str(fd, "minggu"), await actorOf(u));
   return done(`Draf dibuat: ${r.jumlah} slot dari template.`);
@@ -137,4 +140,22 @@ export const approveEmptyManyAction = safe(async (_p: ActionResult | null, fd: F
   const u = await brandApprover(week.brand_id);
   const n = await approveEmptyMany(week.id, await actorOf(u));
   return done(`${n} slot kosong disetujui.`);
+});
+
+export const applySchemeAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const week = await findOrThrow("schedule_weeks", str(fd, "week_id"));
+  const u = await manager(week.brand_id);
+  const r = await applySchemeToDate(week.id, str(fd, "tanggal"), await actorOf(u));
+  return done(
+    `Skema ${r.skema}: ${r.ditambah} slot ditambah, ${r.dibatalkan} slot dibatalkan.` +
+      (r.dipertahankan ? `\n${r.dipertahankan} slot di luar skema tetap ada karena sudah berisi orang; batalkan manual bila perlu.` : ""),
+  );
+});
+
+export const porsiAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const a = await findOrThrow("session_assignments", str(fd, "id"));
+  const s = await findOrThrow("live_sessions", a.session_id);
+  const u = await manager(s.brand_id);
+  await setPorsi(a.id, numOrNull(fd, "porsi_jam"), await actorOf(u));
+  return done("Porsi jam tersimpan.");
 });
