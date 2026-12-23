@@ -87,8 +87,8 @@ export function warnaOrang(seed: string) {
 
 /** Chip nama berwarna + avatar inisial + ikon peran (mic HOST, gear OP). */
 export function ChipOrang({
-  nama, seed, peran, porsi, bentrok, sorot, redup,
-}: { nama: string; seed?: string; peran: "host" | "op"; porsi?: number | null; bentrok?: string; sorot?: boolean; redup?: boolean }) {
+  nama, seed, peran, porsi, bentrok, sorot, redup, baru,
+}: { nama: string; seed?: string; peran: "host" | "op"; porsi?: number | null; bentrok?: string; sorot?: boolean; redup?: boolean; baru?: boolean }) {
   const I = peran === "host" ? Mic : Settings2;
   return (
     <span
@@ -99,13 +99,14 @@ export function ChipOrang({
         (redup ? "opacity-40" : "")
       }
       style={warnaOrang(seed ?? nama)}
-      title={`${peran.toUpperCase()} · ${nama}${porsi ? ` · ${porsi} jam` : ""}${bentrok ? ` · BENTROK dengan ${bentrok}` : ""}`}
+      title={`${peran.toUpperCase()} · ${nama}${porsi ? ` · ${porsi} jam` : ""}${bentrok ? ` · BENTROK dengan ${bentrok}` : ""}${baru ? " · ditugaskan setelah jadwal terbit" : ""}`}
     >
       <Avatar nama={nama} seed={seed} />
       <I className="h-3 w-3 shrink-0 opacity-70" aria-label={peran === "host" ? "Host" : "OP"} />
       <span className="truncate">{nama}</span>
       {porsi ? <span className="font-normal opacity-80">({porsi.toLocaleString("id-ID")}j)</span> : null}
       {bentrok ? <AlertTriangle className="h-3 w-3 shrink-0 text-rose-600" aria-label="Bentrok" /> : null}
+      {baru ? <span className="rounded bg-indigo-600 px-1 text-[9px] font-bold uppercase text-white" aria-label="Baru setelah terbit">baru</span> : null}
     </span>
   );
 }

@@ -18,6 +18,8 @@ export type GridPerson = {
   /** Label sesi lain yang bertabrakan (orang yang sama, jam yang sama), atau "". */
   bentrok: string;
   cocok: boolean;
+  /** Ditugaskan setelah jadwal terbit (perubahan yang perlu diperhatikan host/OP). */
+  baru: boolean;
 };
 
 export type GridSlot = {
@@ -56,7 +58,7 @@ export type Grid = {
   days: GridDay[];
   blocks: GridBlock[];
   slots: GridSlot[];
-  ringkas: Record<SlotKelas, number> & { total: number; terisi: number; bentrok: number; cocok: number };
+  ringkas: Record<SlotKelas, number> & { total: number; terisi: number; bentrok: number; cocok: number; baru: number };
 };
 
 const isActive = (a: Row<"session_assignments">) => a.status !== "batal" && a.status !== "diganti";
@@ -72,6 +74,8 @@ export function buildGrid(opts: {
   assignments: Row<"session_assignments">[];
   campaigns: Row<"campaigns">[];
   cari?: string;
+  /** Waktu terbit minggu ini; penugasan sesudahnya ditandai "baru". */
+  publishedAt?: string;
 }): Grid {
   const { L, monday, today, campaigns } = opts;
   const cari = (opts.cari ?? "").trim().toLowerCase();
@@ -118,6 +122,7 @@ export function buildGrid(opts: {
     return {
       assignmentId: a.id, userId: a.user_id, nama, porsi: a.porsi_jam ?? null, bentrok: bentrokOf(a),
       cocok: !!cari && (nama.toLowerCase().includes(cari) || full.toLowerCase().includes(cari)),
+      baru: !!opts.publishedAt && a.created_at > opts.publishedAt,
     };
   };
 
@@ -161,12 +166,13 @@ export function buildGrid(opts: {
     };
   });
 
-  const ringkas = { lengkap: 0, tanpa_op: 0, tanpa_host: 0, kosong: 0, batal: 0, total: slots.length, terisi: 0, bentrok: 0, cocok: 0 };
+  const ringkas = { lengkap: 0, tanpa_op: 0, tanpa_host: 0, kosong: 0, batal: 0, total: slots.length, terisi: 0, bentrok: 0, cocok: 0, baru: 0 };
   for (const x of slots) {
     ringkas[x.kelas]++;
     if (x.kelas === "lengkap" || x.kelas === "tanpa_op") ringkas.terisi++;
     if ([...x.hosts, ...x.ops].some((p) => p.bentrok)) ringkas.bentrok++;
     if (x.cocok) ringkas.cocok++;
+    if ([...x.hosts, ...x.ops].some((p) => p.baru)) ringkas.baru++;
   }
   return { days, blocks, slots, ringkas };
 }

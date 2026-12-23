@@ -22,11 +22,23 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
   const { id } = await params;
   const s = await find("live_sessions", id);
   if (!s || !canSeeBrand(u, s.brand_id)) notFound();
-  const [L, week, assignments, violations, logs] = await Promise.all([
+  const [L, week, assignments, violations, logs, reports, payItems, payRequests] = await Promise.all([
     loadLookups(), find("schedule_weeks", s.week_id), all("session_assignments"), all("rule_violations"), all("attendance_logs"),
+    all("live_reports"), all("payment_items"), all("payment_requests"),
   ]);
+  // Tautan laporan sesi (poin 7) dan status approval fee (poin 5) untuk interaksi sel tabel (poin 10.4).
+  const report = reports.find((r) => r.session_id === s.id);
+  const reqById = new Map(payRequests.map((r) => [r.id, r]));
+  const feeOf = (assignmentId: string) => {
+    const it = payItems.find((i) => i.assignment_id === assignmentId && !i.batal);
+    const rq = it ? reqById.get(it.request_id) : undefined;
+    return rq ? { status: rq.status, nomor: rq.nomor_dokumen, id: rq.id, jalur: rq.jalur_approval === "basah" ? "tanda tangan basah" : "sistem" } : null;
+  };
+  const canTracker = can(u, "tracker");
+  const canPay = can(u, "pembayaran_approval");
   const asg = assignments.filter((a) => a.session_id === s.id);
   const active = asg.filter(isActiveAssignment);
+  const multiHost = (s.butuh_host ?? 1) > 1 || active.filter((a) => a.peran === "host").length > 1;
   const canManage = can(u, "jadwal", "K") && week?.status !== "menunggu_approval" && !["selesai", "batal"].includes(s.status);
   const canApprove = hasRole(u, "super_admin") || (hasRole(u, "brand_approval") && canSeeBrand(u, s.brand_id));
   const needHost = active.filter((a) => a.peran === "host").length < (s.butuh_host ?? 1);
@@ -61,6 +73,11 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
             {wibParts(s.selesai_at).date !== wibParts(s.mulai_at).date && <div><Badge tone="violet">Selesai dini hari berikutnya</Badge></div>}
             <div>Jadwal minggu: <StatusBadge status={week?.status ?? "-"} /></div>
             {s.campaign_id && <div><Badge tone="violet">Hari kampanye</Badge></div>}
+            <div className="flex flex-wrap items-center gap-1">
+              <IconLabel icon={Ikon.dokumen}>Laporan sesi:</IconLabel>
+              {report ? <StatusBadge status={report.status} /> : <span className="text-slate-500">belum diisi</span>}
+              {report && canTracker && <Link prefetch={false} className="text-xs text-indigo-700 underline" href={`/tracker/${s.id}`}>buka laporan</Link>}
+            </div>
             {s.keputusan_slot_kosong && (
               <div className="rounded-lg bg-slate-50 p-2 text-xs">
                 Keputusan slot kosong: <b>{KEPUTUSAN_SLOT[s.keputusan_slot_kosong as keyof typeof KEPUTUSAN_SLOT]}</b>
@@ -75,10 +92,10 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
         </Card>
 
         <Card title="Penugasan" className="lg:col-span-2">
-          {active.filter((a) => a.peran === "host").length > 1 && (
+          {multiHost && (
             <p className="mb-2 text-xs text-slate-500">Sesi multi-host: isi porsi jam tiap host (mis. Cella 2 jam + April 1 jam). Kosong = penuh satu sesi. Porsi tampil di tabel jadwal.</p>
           )}
-          <Table head={["Nama", "Peran", "Porsi jam", "Status", "Pelanggaran aturan", ""]} empty={!asg.length}>
+          <Table head={["Nama", "Peran", "Porsi jam", "Status", "Fee", "Pelanggaran aturan", ""]} empty={!asg.length}>
             {asg.map((a) => {
               const vs = violations.filter((v) => v.assignment_id === a.id);
               const hasLogs = logs.some((l) => l.assignment_id === a.id && l.aktif);
@@ -87,15 +104,23 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
                   <Td className="font-medium"><Orang nama={L.userName(a.user_id)} /></Td>
                   <Td><IconLabel icon={a.peran === "host" ? Ikon.host : Ikon.op}>{a.peran.toUpperCase()}</IconLabel></Td>
                   <Td>
-                    {canManage && isActiveAssignment(a) ? (
+                    {canManage && isActiveAssignment(a) && a.peran === "host" && multiHost ? (
                       <Form action={porsiAction} className="flex items-center gap-1">
                         <input type="hidden" name="id" value={a.id} />
-                        <input type="number" name="porsi_jam" step="0.5" min="0.5" defaultValue={a.porsi_jam ?? ""} placeholder="penuh" className={input + " w-20 py-1 text-xs"} aria-label="Porsi jam" />
+                        <input type="number" name="porsi_jam" step="0.5" min="0.5" defaultValue={a.porsi_jam ?? ""} placeholder="penuh" className={input + " w-20 min-w-20 py-1 text-xs"} aria-label="Porsi jam" />
                         <Submit kind="small">Simpan</Submit>
                       </Form>
                     ) : a.porsi_jam ? `${a.porsi_jam} jam` : "penuh"}
                   </Td>
                   <Td><StatusBadge status={a.status} /></Td>
+                  <Td>
+                    {(() => {
+                      const f = feeOf(a.id);
+                      if (!f) return <span className="text-xs text-slate-400">belum dihitung</span>;
+                      const badge = <span className="inline-flex flex-col gap-0.5"><StatusBadge status={f.status} /><span className="text-[10px] text-slate-500">{f.nomor || "pengajuan"} · {f.jalur}</span></span>;
+                      return canPay ? <Link prefetch={false} href={`/pembayaran/${f.id}`}>{badge}</Link> : badge;
+                    })()}
+                  </Td>
                   <Td>
                     <div className="space-y-1">
                       {vs.map((v) => (

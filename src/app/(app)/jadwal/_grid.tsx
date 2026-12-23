@@ -132,7 +132,7 @@ function Sel({ x, sub, cari }: { x: GridSlot; sub: "host" | "op"; cari: string }
     >
       <div className="flex flex-wrap items-center gap-0.5">
         {sub === "host" && x.session.status === "berjalan" && <LiveBadge />}
-        {people.map((p) => <ChipOrang key={p.assignmentId} nama={p.nama} seed={p.userId} peran={sub} porsi={p.porsi} bentrok={p.bentrok} sorot={p.cocok} />)}
+        {people.map((p) => <ChipOrang key={p.assignmentId} nama={p.nama} seed={p.userId} peran={sub} porsi={p.porsi} bentrok={p.bentrok} sorot={p.cocok} baru={p.baru} />)}
         {Array.from({ length: kurang }, (_, i) =>
           sub === "host" ? (
             <span key={i} className={cx("inline-flex items-center gap-0.5 rounded-full border border-dashed px-2 py-0.5 text-[11px] font-semibold", x.kelas === "kosong" ? "border-rose-500 text-rose-700" : "border-amber-500 text-amber-800")}>
@@ -160,6 +160,7 @@ export function GridLegend() {
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(203_213_225)_3px,rgb(203_213_225)_4px)]" />Tidak ada sesi</span>
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-full outline outline-2 outline-rose-500" />Bentrok jadwal</span>
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded bg-indigo-600" />Hari ini</span>
+      <span className="inline-flex items-center gap-1"><span className="rounded bg-indigo-600 px-1 text-[9px] font-bold uppercase text-white">baru</span>Ditugaskan setelah terbit</span>
     </div>
   );
 }

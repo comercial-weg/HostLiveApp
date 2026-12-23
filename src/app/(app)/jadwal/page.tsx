@@ -9,7 +9,7 @@ import { buildGrid } from "@/lib/domain/schedule-grid";
 import { SKEMA } from "@/lib/domain/skema";
 import { GridLegend, JadwalGrid } from "./_grid";
 import { PrintButton } from "./_print";
-import { addDays, fmtDate, fmtDateTime, fmtRange, mondayOf, namaHari, todayWib } from "@/lib/time";
+import { addDays, fmtDate, fmtDateTime, fmtRange, mondayOf, namaHari, todayWib, wibParts } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, StatusBadge, btn, input, cx } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { SLOT_KELAS, perluKeputusan, type SlotKelas } from "@/lib/domain/slot";
@@ -112,7 +112,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
   const openViol = new Set(issues.pelanggaranTerbuka.map((v) => v.assignment_id));
   const totalJam = sessions.filter((s) => s.status !== "batal").reduce((t, s) => t + sessionMinutes(s) / 60, 0);
   const editable = canManage && week.status !== "menunggu_approval";
-  const grid = buildGrid({ L, monday, today: todayWib(), sessions, allSessions: sessionsAll, assignments, campaigns, cari });
+  const grid = buildGrid({ L, monday, today: todayWib(), sessions, allSessions: sessionsAll, assignments, campaigns, cari, publishedAt: week.status === "terbit" ? week.published_at : "" });
   const kosongList = grid.slots.filter((x) => perluKeputusan(x.kelas));
   const nowIso = new Date().toISOString();
   const terdekat = kosongList.find((x) => x.session.selesai_at >= nowIso);
@@ -189,9 +189,10 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
         actions={
           <div className="no-print flex flex-wrap items-center gap-2">
             {week.status === "terbit"
-              ? <Badge tone="green">Terbit · terlihat host/OP</Badge>
+              ? <Badge tone="green">Terbit · terlihat host/OP{grid.ringkas.baru ? ` · ${grid.ringkas.baru} slot berubah sejak terbit` : ""}</Badge>
               : <Badge tone="amber">Draf · belum terlihat host/OP</Badge>}
             <a className={btn.secondary} href={`/api/schedule/grid?week=${week.id}${platformId ? `&platform=${platformId}` : ""}`}>Excel</a>
+            <a className={btn.secondary} href={`/api/schedule/grid?week=${week.id}&format=pdf${platformId ? `&platform=${platformId}` : ""}`}>PDF</a>
             <PrintButton />
           </div>
         }
@@ -298,7 +299,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
                   return (
                     <Link prefetch={false} id={`slot-${s.id}`} key={s.id} href={`/jadwal/sesi/${s.id}`} className={cx("block scroll-mt-20 rounded-lg border border-l-4 p-2 text-xs hover:border-indigo-300 target:ring-2 target:ring-indigo-400", SLOT_KELAS[k].kartu, platformAksen(L.platformName(s.platform_id)).garis)}>
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-semibold">{fmtRange(s.mulai_at, s.selesai_at)}</span>
+                        <span className="font-semibold">{fmtRange(s.mulai_at, s.selesai_at)}{wibParts(s.selesai_at).date !== wibParts(s.mulai_at).date && wibParts(s.selesai_at).time !== "00:00" && <span className="ml-1 font-normal text-violet-700">(selesai dini hari berikutnya)</span>}</span>
                         <span className="flex flex-wrap justify-end gap-1">{s.status === "berjalan" && <LiveBadge />}{s.campaign_id && <Badge tone="violet">kampanye</Badge>}<SlotChip kelas={k} /></span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-slate-600"><PlatformChip nama={L.platformName(s.platform_id)} /><IconLabel icon={Ikon.studio}>{L.studioName(s.studio_id)}</IconLabel></div>
