@@ -4,6 +4,7 @@ import { ROLE_CODES, RoleCode, SessionUser, can, hasRole } from "../rbac";
 import { normalizeWa, hashPassword } from "../auth";
 import { DEFAULT_TEMPLATES } from "../notify";
 import { namaHari } from "../time";
+import { SKEMA_OPTS } from "./skema";
 
 /**
  * Konfigurasi data master sederhana (form + daftar). Satu konfigurasi dipakai
@@ -116,24 +117,28 @@ export const MASTERS: MasterConfig[] = [
     slug: "slot-templates",
     table: "slot_templates",
     title: "Template slot",
-    desc: "Pola jam per brand dan platform, dipakai membuat draf jadwal mingguan.",
+    desc: "Pola jam per brand dan platform, dipakai membuat draf jadwal mingguan. Skema Payday/Twindate/Ramadan dipakai otomatis pada tanggal kampanye berjenis sama; brand tanpa template event memakai template reguler.",
     fields: [
       { key: "brand_id", label: "Brand", type: "select", options: "brands", required: true },
+      { key: "skema", label: "Skema", type: "select", options: SKEMA_OPTS.filter(([k]) => k !== "reguler"), emptyLabel: "Reguler", hint: "Reguler untuk hari biasa; event dipakai pada tanggal Kalender kampanye berjenis sama." },
+      { key: "hari_event", label: "Hari ke- (event)", type: "number", hint: "Khusus skema event: 1 = hari pertama kampanye, 2 = hari kedua. Kosongkan = setiap hari event." },
       { key: "platform_id", label: "Platform", type: "select", options: "platforms", required: true },
       { key: "studio_id", label: "Studio", type: "select", options: "studios", required: true },
-      { key: "hari", label: "Hari", type: "select", options: HARI_OPTS, required: true },
+      { key: "hari", label: "Hari", type: "select", options: HARI_OPTS, emptyLabel: "Setiap hari", hint: "Kosongkan = berlaku setiap hari (biasanya untuk skema event)." },
       { key: "jam_mulai", label: "Jam mulai", type: "time", required: true },
       { key: "jam_selesai", label: "Jam selesai", type: "time", required: true, hint: "Lebih kecil dari jam mulai berarti lewat tengah malam" },
       { key: "butuh_host", label: "Jumlah host", type: "number", default: 1 },
       { key: "butuh_op", label: "Jumlah OP", type: "number", default: 0, hint: "Saat ini OP hanya ada di Heylocal; isi 0 untuk brand lain." },
       { key: "aktif", label: "Aktif", type: "bool", default: true },
     ],
-    list: ["brand_id", "platform_id", "studio_id", "hari", "jam_mulai", "jam_selesai", "butuh_host", "butuh_op", "aktif"],
+    list: ["brand_id", "skema", "hari_event", "platform_id", "studio_id", "hari", "jam_mulai", "jam_selesai", "butuh_host", "butuh_op", "aktif"],
     refs: [],
     sort: (a, b) =>
       String(a.brand_id).localeCompare(String(b.brand_id)) ||
+      String(a.skema || "reguler").localeCompare(String(b.skema || "reguler")) ||
+      Number(a.hari_event ?? 0) - Number(b.hari_event ?? 0) ||
       String(a.platform_id).localeCompare(String(b.platform_id)) ||
-      ((Number(a.hari) + 6) % 7) - ((Number(b.hari) + 6) % 7) ||
+      (a.hari === null || a.hari === "" ? -1 : (Number(a.hari) + 6) % 7) - (b.hari === null || b.hari === "" ? -1 : (Number(b.hari) + 6) % 7) ||
       String(a.jam_mulai).localeCompare(String(b.jam_mulai)),
   },
   {
@@ -158,10 +163,10 @@ export const MASTERS: MasterConfig[] = [
     slug: "campaigns",
     table: "campaigns",
     title: "Kalender kampanye",
-    desc: "Double date, payday, dan Ramadan: slot tambahan dan transport.",
+    desc: "Payday, Twindate (double date), dan Ramadan. Tanggal kampanye diberi badge di tabel jadwal dan memakai template slot berskema sama bila brand punya; slot tambahan dipakai untuk brand tanpa template event.",
     fields: [
       { key: "nama", label: "Nama kampanye", type: "text", required: true },
-      { key: "jenis", label: "Jenis", type: "select", options: [["double_date", "Double date"], ["payday", "Payday"], ["ramadan", "Ramadan"], ["lainnya", "Lainnya"]], required: true },
+      { key: "jenis", label: "Jenis", type: "select", options: [["double_date", "Twindate / double date"], ["payday", "Payday"], ["ramadan", "Ramadan"], ["lainnya", "Lainnya"]], required: true },
       { key: "tgl_mulai", label: "Tanggal mulai", type: "date", required: true },
       { key: "tgl_selesai", label: "Tanggal selesai", type: "date", required: true },
       { key: "slot_tambahan", label: "Slot tambahan", type: "list", hint: "Pisahkan dengan koma, misalnya 22:00-02:00" },
@@ -318,6 +323,13 @@ async function validate(cfg: MasterConfig, data: Record<string, unknown>, id: st
       if (data.jam_mulai === data.jam_selesai) throw new RuleError("Jam mulai dan jam selesai tidak boleh sama.");
       if (Number(data.butuh_host ?? 0) < 0 || Number(data.butuh_op ?? 0) < 0) throw new RuleError("Jumlah host/OP tidak boleh negatif.");
       if (Number(data.butuh_host ?? 0) + Number(data.butuh_op ?? 0) === 0) throw new RuleError("Slot butuh minimal satu host atau OP.");
+      if (data.hari_event !== null && data.hari_event !== undefined && (Number(data.hari_event) < 0 || !Number.isInteger(Number(data.hari_event)))) {
+        throw new RuleError("Hari ke- (event) harus bilangan bulat 1, 2, 3, … atau kosong.");
+      }
+      if ((data.skema || "reguler") === "reguler") {
+        data.skema = "";
+        data.hari_event = null;
+      }
       break;
     }
     case "rate_cards": {

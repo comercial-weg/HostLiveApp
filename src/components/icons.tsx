@@ -62,10 +62,10 @@ export function PlatformChip({ nama }: { nama: string }) {
 }
 
 /** Avatar inisial: identitas orang. */
-export function Avatar({ nama, size = "sm" }: { nama: string; size?: "sm" | "md" }) {
+export function Avatar({ nama, size = "sm", seed }: { nama: string; size?: "sm" | "md"; seed?: string }) {
   const ini = nama.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
   let h = 0;
-  for (const c of nama) h = (h * 31 + c.charCodeAt(0)) % 360;
+  for (const c of seed ?? nama) h = (h * 31 + c.charCodeAt(0)) % 360;
   const dim = size === "md" ? "h-8 w-8 text-xs" : "h-5 w-5 text-[9px]";
   return (
     <span className={"inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white " + dim} style={{ backgroundColor: `hsl(${h} 55% 45%)` }} aria-hidden>
@@ -76,4 +76,37 @@ export function Avatar({ nama, size = "sm" }: { nama: string; size?: "sm" | "md"
 
 export function Orang({ nama }: { nama: string }) {
   return <span className="inline-flex items-center gap-1"><Avatar nama={nama} />{nama}</span>;
+}
+
+/** Warna tetap per orang (poin 10: chip nama berwarna seperti di sheet tim). */
+export function warnaOrang(seed: string) {
+  let h = 0;
+  for (const c of seed) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return { backgroundColor: `hsl(${h} 75% 92%)`, color: `hsl(${h} 55% 28%)`, borderColor: `hsl(${h} 45% 72%)` };
+}
+
+/** Chip nama berwarna + avatar inisial + ikon peran (mic HOST, gear OP). */
+export function ChipOrang({
+  nama, seed, peran, porsi, bentrok, sorot, redup, baru,
+}: { nama: string; seed?: string; peran: "host" | "op"; porsi?: number | null; bentrok?: string; sorot?: boolean; redup?: boolean; baru?: boolean }) {
+  const I = peran === "host" ? Mic : Settings2;
+  return (
+    <span
+      className={
+        "inline-flex max-w-full items-center gap-1 rounded-full border py-0.5 pl-0.5 pr-2 text-[11px] font-semibold leading-tight " +
+        (bentrok ? "outline outline-2 outline-offset-1 outline-rose-500 " : "") +
+        (sorot ? "ring-2 ring-yellow-400 ring-offset-1 " : "") +
+        (redup ? "opacity-40" : "")
+      }
+      style={warnaOrang(seed ?? nama)}
+      title={`${peran.toUpperCase()} · ${nama}${porsi ? ` · ${porsi} jam` : ""}${bentrok ? ` · BENTROK dengan ${bentrok}` : ""}${baru ? " · ditugaskan setelah jadwal terbit" : ""}`}
+    >
+      <Avatar nama={nama} seed={seed} />
+      <I className="h-3 w-3 shrink-0 opacity-70" aria-label={peran === "host" ? "Host" : "OP"} />
+      <span className="truncate">{nama}</span>
+      {porsi ? <span className="font-normal opacity-80">({porsi.toLocaleString("id-ID")}j)</span> : null}
+      {bentrok ? <AlertTriangle className="h-3 w-3 shrink-0 text-rose-600" aria-label="Bentrok" /> : null}
+      {baru ? <span className="rounded bg-indigo-600 px-1 text-[9px] font-bold uppercase text-white" aria-label="Baru setelah terbit">baru</span> : null}
+    </span>
+  );
 }

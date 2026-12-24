@@ -4,17 +4,21 @@ import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
 import { can, canSeeBrand, hasRole, ownOnly } from "@/lib/rbac";
 import { loadLookups, scopeByBrand, sessionMinutes } from "@/lib/domain/common";
-import { KEPUTUSAN_SLOT, findWeek, isActiveAssignment, weekIssues } from "@/lib/domain/schedule";
-import { addDays, fmtDate, fmtDateTime, fmtRange, mondayOf, namaHari, todayWib } from "@/lib/time";
+import { KEPUTUSAN_SLOT, findWeek, isActiveAssignment, sessionRowsForDate, weekIssues } from "@/lib/domain/schedule";
+import { buildGrid } from "@/lib/domain/schedule-grid";
+import { SKEMA } from "@/lib/domain/skema";
+import { GridLegend, JadwalGrid } from "./_grid";
+import { PrintButton } from "./_print";
+import { addDays, fmtDate, fmtDateTime, fmtRange, mondayOf, namaHari, todayWib, wibParts } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, StatusBadge, btn, input, cx } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { SLOT_KELAS, perluKeputusan, type SlotKelas } from "@/lib/domain/slot";
 import { Ikon, IconLabel, LiveBadge, Orang, PlatformChip, SlotChip, platformAksen } from "@/components/icons";
-import { addSessionAction, approveEmptyManyAction, decisionManyAction, generateAction, weekAction } from "./actions";
+import { addSessionAction, applySchemeAction, approveEmptyManyAction, decisionManyAction, generateAction, weekAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function JadwalPage({ searchParams }: { searchParams: Promise<{ brand?: string; minggu?: string; platform?: string }> }) {
+export default async function JadwalPage({ searchParams }: { searchParams: Promise<{ brand?: string; minggu?: string; platform?: string; peran?: string; cari?: string }> }) {
   const u = await requireUser("jadwal");
   if (ownOnly(u, "jadwal")) redirect("/saya/jadwal");
   const sp = await searchParams;
@@ -34,6 +38,8 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
   const canManage = can(u, "jadwal", "K");
   const canApprove = hasRole(u, "super_admin") || (hasRole(u, "brand_approval") && canSeeBrand(u, brandId));
   const platformId = sp.platform && L.platforms.some((p) => p.id === sp.platform) ? sp.platform : "";
+  const peran = (sp.peran === "host" || sp.peran === "op" ? sp.peran : "") as "" | "host" | "op";
+  const cari = (sp.cari ?? "").trim().slice(0, 60);
   const q = (b: string, m: string, p = platformId) => `/jadwal?brand=${b}&minggu=${m}${p ? `&platform=${p}` : ""}`;
 
   const header = (
@@ -41,17 +47,17 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
       title="Susun & Approval Jadwal"
       desc={`${L.brandName(brandId)} · ${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))}`}
       actions={
-        <>
-          <Link prefetch={false} className={btn.secondary} href={q(brandId, addDays(monday, -7))}>←</Link>
+        <span className="no-print contents">
+          <Link prefetch={false} className={btn.secondary} href={q(brandId, addDays(monday, -7))} aria-label="Minggu sebelumnya">←</Link>
           <Link prefetch={false} className={btn.secondary} href={q(brandId, mondayOf(todayWib()))}>Minggu ini</Link>
-          <Link prefetch={false} className={btn.secondary} href={q(brandId, addDays(monday, 7))}>→</Link>
-        </>
+          <Link prefetch={false} className={btn.secondary} href={q(brandId, addDays(monday, 7))} aria-label="Minggu berikutnya">→</Link>
+        </span>
       }
     />
   );
   const pill = (on: boolean) => cx("rounded-full px-3 py-1 text-sm", on ? "bg-indigo-600 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200");
   const brandTabs = (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
+    <div className="no-print mb-4 flex flex-wrap items-center gap-2">
       {brands.map((b) => (
         <Link prefetch={false} key={b.id} href={q(b.id, monday)} className={pill(b.id === brandId)}>{b.nama}</Link>
       ))}
@@ -92,8 +98,8 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const [sessionsAll, assignments, issues] = await Promise.all([
-    all("live_sessions"), all("session_assignments"), weekIssues(week.id),
+  const [sessionsAll, assignments, issues, campaigns, templates] = await Promise.all([
+    all("live_sessions"), all("session_assignments"), weekIssues(week.id), all("campaigns"), all("slot_templates"),
   ]);
   const sessionsWeek = sessionsAll.filter((s) => s.week_id === week.id).sort((a, b) => a.mulai_at.localeCompare(b.mulai_at));
   const sessions = platformId ? sessionsWeek.filter((s) => s.platform_id === platformId) : sessionsWeek;
@@ -106,12 +112,21 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
   const openViol = new Set(issues.pelanggaranTerbuka.map((v) => v.assignment_id));
   const totalJam = sessions.filter((s) => s.status !== "batal").reduce((t, s) => t + sessionMinutes(s) / 60, 0);
   const editable = canManage && week.status !== "menunggu_approval";
+  const grid = buildGrid({ L, monday, today: todayWib(), sessions, allSessions: sessionsAll, assignments, campaigns, cari, publishedAt: week.status === "terbit" ? week.published_at : "" });
+  const kosongList = grid.slots.filter((x) => perluKeputusan(x.kelas));
+  const nowIso = new Date().toISOString();
+  const terdekat = kosongList.find((x) => x.session.selesai_at >= nowIso);
+  const skemaHari = days.map((date) => {
+    const r = sessionRowsForDate(brandId, date, templates, campaigns);
+    const sk = SKEMA[r.skema] ?? SKEMA.lainnya;
+    return { date, label: r.skema === "reguler" ? (r.ev ? `Reguler (${r.ev.camp.nama}, tanpa template event)` : "Reguler") : `${sk.label}${r.ev && r.ev.hariKe ? ` hari ke-${r.ev.hariKe}` : ""}`, jumlah: r.rows.length };
+  });
 
   return (
     <div>
       {header}
       {brandTabs}
-      <div className="mb-4 grid gap-3 md:grid-cols-[1fr_auto]">
+      <div className="no-print mb-4 grid gap-3 md:grid-cols-[1fr_auto]">
         <Card>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span>Status: <StatusBadge status={week.status} /></span>
@@ -168,49 +183,107 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
         </div>
       </div>
 
-      <Card title={<IconLabel icon={Ikon.jadwal}>Tabel jadwal minggu ini</IconLabel>} className="mb-4">
-        <p className="mb-2 text-xs text-slate-500">Klik baris untuk melompat ke kartu slot di bawah. Hanya slot <b>kosong total</b> (host dan OP sama-sama kosong) yang ditandai merah.</p>
-        <div className="-mx-4 overflow-x-auto sm:mx-0">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                <th className="px-3 py-2 font-medium">Jam</th><th className="px-3 py-2 font-medium">Platform</th><th className="px-3 py-2 font-medium">Studio</th>
-                <th className="px-3 py-2 font-medium"><IconLabel icon={Ikon.host}>Host</IconLabel></th><th className="px-3 py-2 font-medium"><IconLabel icon={Ikon.op}>OP</IconLabel></th><th className="px-3 py-2 font-medium">Status</th>
-              </tr>
-            </thead>
-            {days.map((date) => {
-              const day = sessions.filter((s) => s.tanggal === date);
-              return (
-                <tbody key={date}>
-                  <tr className="bg-slate-50">
-                    <th colSpan={6} className="px-3 py-1.5 text-left text-xs font-semibold text-slate-700">{hariLabel(date)}, {fmtDate(date)} <span className="font-normal text-slate-400">· {day.length} slot</span></th>
-                  </tr>
-                  {!day.length && <tr><td colSpan={6} className="px-3 py-1.5 text-xs text-slate-400">Tidak ada slot</td></tr>}
-                  {day.map((s) => {
-                    const asg = asgBySession.get(s.id) ?? [];
-                    const hosts = asg.filter((a) => a.peran === "host");
-                    const ops = asg.filter((a) => a.peran === "op");
-                    const k = kelasOf(s.id);
-                    const href = `#slot-${s.id}`;
-                    return (
-                      <tr key={s.id} className={cx("border-b border-slate-100 hover:bg-indigo-50/50", SLOT_KELAS[k].baris)}>
-                        <td className="whitespace-nowrap px-3 py-1.5 font-medium"><a href={href} className="block">{fmtRange(s.mulai_at, s.selesai_at)}</a></td>
-                        <td className="px-3 py-1.5"><a href={href}><PlatformChip nama={L.platformName(s.platform_id)} /></a></td>
-                        <td className="px-3 py-1.5 text-slate-600"><a href={href} className="block">{L.studioName(s.studio_id)}</a></td>
-                        <td className="px-3 py-1.5"><a href={href} className="flex flex-wrap gap-x-2">{hosts.length ? hosts.map((a) => <Orang key={a.id} nama={L.userName(a.user_id)} />) : <span className="text-slate-400">—</span>}</a></td>
-                        <td className="px-3 py-1.5"><a href={href} className="flex flex-wrap gap-x-2">{ops.length ? ops.map((a) => <Orang key={a.id} nama={L.userName(a.user_id)} />) : <span className="text-slate-400">{(s.butuh_op ?? 0) > 0 ? "—" : "tidak perlu"}</span>}</a></td>
-                        <td className="px-3 py-1.5"><a href={href} className="flex items-center gap-1"><SlotChip kelas={k} />{s.status === "berjalan" && <LiveBadge />}</a></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              );
-            })}
-          </table>
+      <Card
+        className="mb-4"
+        title={<IconLabel icon={Ikon.jadwal}>Tabel jadwal keseluruhan · {L.brandName(brandId)}</IconLabel>}
+        actions={
+          <div className="no-print flex flex-wrap items-center gap-2">
+            {week.status === "terbit"
+              ? <Badge tone="green">Terbit · terlihat host/OP{grid.ringkas.baru ? ` · ${grid.ringkas.baru} slot berubah sejak terbit` : ""}</Badge>
+              : <Badge tone="amber">Draf · belum terlihat host/OP</Badge>}
+            <a className={btn.secondary} href={`/api/schedule/grid?week=${week.id}${platformId ? `&platform=${platformId}` : ""}`}>Excel</a>
+            <a className={btn.secondary} href={`/api/schedule/grid?week=${week.id}&format=pdf${platformId ? `&platform=${platformId}` : ""}`}>PDF</a>
+            <PrintButton />
+          </div>
+        }
+      >
+        <form method="get" action="/jadwal" className="no-print mb-3 flex flex-wrap items-end gap-2 text-sm">
+          <input type="hidden" name="brand" value={brandId} />
+          <input type="hidden" name="minggu" value={monday} />
+          {platformId && <input type="hidden" name="platform" value={platformId} />}
+          <Field label="Peran">
+            <select name="peran" defaultValue={peran} className={input + " w-auto py-1"}>
+              <option value="">HOST + OP</option>
+              <option value="host">HOST saja</option>
+              <option value="op">OP saja</option>
+            </select>
+          </Field>
+          <Field label="Cari nama">
+            <input name="cari" defaultValue={cari} placeholder="mis. Fatima" className={input + " w-44 py-1"} />
+          </Field>
+          <button className={btn.secondary}>Terapkan</button>
+          {(peran || cari) && <Link prefetch={false} className="px-1 py-2 text-xs text-slate-500 underline" href={q(brandId, monday)}>Hapus filter</Link>}
+          {cari && <span className="py-2 text-xs text-slate-600"><b>{grid.ringkas.cocok}</b> slot berisi &quot;{cari}&quot; minggu ini (disorot kuning)</span>}
+        </form>
+
+        <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-slate-200 p-2">
+            <div className="text-[11px] uppercase tracking-wide text-slate-500">Slot terisi host</div>
+            <div className="text-lg font-semibold">{grid.ringkas.terisi}<span className="text-sm font-normal text-slate-400"> / {grid.ringkas.total}</span></div>
+            <div className="text-[11px] text-slate-500">{grid.ringkas.tanpa_op} di antaranya tanpa OP (normal)</div>
+          </div>
+          <a href={kosongList[0] ? `#sel-${kosongList[0].session.id}` : undefined} className={cx("rounded-lg border p-2", grid.ringkas.kosong ? "border-rose-300 bg-rose-50" : "border-slate-200")}>
+            <div className="text-[11px] uppercase tracking-wide text-slate-500">Kosong total (alert)</div>
+            <div className={cx("text-lg font-semibold", grid.ringkas.kosong ? "text-rose-700" : "")}>{grid.ringkas.kosong}</div>
+            <div className="text-[11px] text-slate-500">host dan OP sama-sama kosong</div>
+          </a>
+          <div className={cx("rounded-lg border p-2", grid.ringkas.tanpa_host ? "border-amber-300 bg-amber-50" : "border-slate-200")}>
+            <div className="text-[11px] uppercase tracking-wide text-slate-500">Host kosong, OP ada</div>
+            <div className="text-lg font-semibold">{grid.ringkas.tanpa_host}</div>
+            <div className="text-[11px] text-slate-500">{grid.ringkas.bentrok ? <span className="font-medium text-rose-700">{grid.ringkas.bentrok} slot bentrok jadwal</span> : "tidak ada bentrok jadwal"}</div>
+          </div>
+          <div className="rounded-lg border border-slate-200 p-2">
+            <div className="text-[11px] uppercase tracking-wide text-slate-500">Slot kosong terdekat</div>
+            {terdekat ? (
+              <a href={`#sel-${terdekat.session.id}`} className="block text-sm font-semibold text-indigo-700 hover:underline">
+                {namaHari(new Date(terdekat.session.tanggal + "T00:00:00Z").getUTCDay())} {fmtDate(terdekat.session.tanggal)} · {fmtRange(terdekat.session.mulai_at, terdekat.session.selesai_at)}
+                <span className="block text-[11px] font-normal text-slate-500">{L.platformName(terdekat.session.platform_id)}</span>
+              </a>
+            ) : <div className="text-sm text-slate-500">Tidak ada</div>}
+          </div>
         </div>
+        {kosongList.length > 0 && (
+          <details className="no-print mb-3 text-xs" open={kosongList.length <= 8}>
+            <summary className="cursor-pointer text-slate-600">Daftar slot belum ada host ({kosongList.length}) · klik untuk lompat ke selnya</summary>
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {kosongList.map((x) => (
+                <a key={x.session.id} href={`#sel-${x.session.id}`} className={cx("rounded-full px-2 py-0.5 ring-1 hover:underline", x.kelas === "kosong" ? "bg-rose-50 text-rose-800 ring-rose-200" : "bg-amber-50 text-amber-900 ring-amber-200")}>
+                  {fmtDate(x.session.tanggal).replace(/ \d{4}$/, "")} {fmtRange(x.session.mulai_at, x.session.selesai_at)} · {L.platformName(x.session.platform_id)}
+                </a>
+              ))}
+            </div>
+          </details>
+        )}
+
+        <JadwalGrid grid={grid} peran={peran} cari={cari} />
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <GridLegend />
+          <span className="text-[11px] text-slate-400">Klik sel untuk detail slot, menugaskan, atau mengganti host/OP. Geser ke samping di layar kecil.</span>
+        </div>
+
+        {editable && (
+          <details className="no-print mt-3 rounded-lg border border-slate-200 p-2 text-sm">
+            <summary className="cursor-pointer font-medium text-slate-700">Skema sesi per tanggal (reguler / Payday / Twindate)</summary>
+            <p className="mt-1 text-xs text-slate-500">
+              Skema diambil dari <Link prefetch={false} className="underline" href="/master/slot-templates">Template slot</Link> brand ini dan tanggal di <Link prefetch={false} className="underline" href="/master/campaigns">Kalender kampanye</Link>.
+              &quot;Susun ulang&quot; menambah slot sesuai skema, membatalkan slot lain yang belum ada orangnya, dan tidak menyentuh slot yang sudah berisi orang.
+            </p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {skemaHari.map((d) => (
+                <Form key={d.date} action={applySchemeAction} confirm={`Susun ulang slot ${fmtDate(d.date)} dari template skema ${d.label}?`} className="flex items-center justify-between gap-2 rounded border border-slate-100 p-2">
+                  <input type="hidden" name="week_id" value={week.id} />
+                  <input type="hidden" name="tanggal" value={d.date} />
+                  <span className="text-xs"><b>{namaHari(new Date(d.date + "T00:00:00Z").getUTCDay())} {fmtDate(d.date).replace(/ \d{4}$/, "")}</b><br /><span className="text-slate-500">{d.label} · {d.jumlah} slot template</span></span>
+                  <Submit kind="small">Susun ulang</Submit>
+                </Form>
+              ))}
+            </div>
+          </details>
+        )}
       </Card>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <h2 className="no-print mb-2 mt-6 text-sm font-semibold text-slate-700">Kartu slot per hari</h2>
+      <div className="no-print grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {days.map((date) => {
           const day = sessions.filter((s) => s.tanggal === date);
           return (
@@ -226,7 +299,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
                   return (
                     <Link prefetch={false} id={`slot-${s.id}`} key={s.id} href={`/jadwal/sesi/${s.id}`} className={cx("block scroll-mt-20 rounded-lg border border-l-4 p-2 text-xs hover:border-indigo-300 target:ring-2 target:ring-indigo-400", SLOT_KELAS[k].kartu, platformAksen(L.platformName(s.platform_id)).garis)}>
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-semibold">{fmtRange(s.mulai_at, s.selesai_at)}</span>
+                        <span className="font-semibold">{fmtRange(s.mulai_at, s.selesai_at)}{wibParts(s.selesai_at).date !== wibParts(s.mulai_at).date && wibParts(s.selesai_at).time !== "00:00" && <span className="ml-1 font-normal text-violet-700">(selesai dini hari berikutnya)</span>}</span>
                         <span className="flex flex-wrap justify-end gap-1">{s.status === "berjalan" && <LiveBadge />}{s.campaign_id && <Badge tone="violet">kampanye</Badge>}<SlotChip kelas={k} /></span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-slate-600"><PlatformChip nama={L.platformName(s.platform_id)} /><IconLabel icon={Ikon.studio}>{L.studioName(s.studio_id)}</IconLabel></div>
@@ -246,7 +319,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
       </div>
 
       {editable && (
-        <Card title="Tambah slot di luar template" className="mt-4">
+        <Card title="Tambah slot di luar template" className="no-print mt-4">
           <Form action={addSessionAction} className="grid gap-2 sm:grid-cols-4 lg:grid-cols-8" resetOnSuccess>
             <input type="hidden" name="week_id" value={week.id} />
             <Field label="Tanggal"><input type="date" name="tanggal" min={monday} max={addDays(monday, 6)} className={input} required /></Field>

@@ -19,7 +19,7 @@ function display(f: FieldDef, v: unknown, opts: Opts) {
   if (f.type === "bool") return v ? <Badge tone="green">Ya</Badge> : <Badge>Tidak</Badge>;
   if (f.type === "list") return Array.isArray(v) ? v.join(", ") : String(v ?? "");
   if (f.type === "select") {
-    if (!v) return f.emptyLabel ? <span className="text-slate-400">{f.emptyLabel}</span> : "-";
+    if (v === "" || v === null || v === undefined) return f.emptyLabel ? <span className="text-slate-400">{f.emptyLabel}</span> : "-";
     if (f.key === "hari") return namaHari(Number(v));
     return opts[f.key]?.find(([k]) => k === String(v))?.[1] ?? String(v);
   }
