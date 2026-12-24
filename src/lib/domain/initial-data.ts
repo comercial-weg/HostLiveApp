@@ -93,6 +93,33 @@ function slotPlan(brand: string): { platform: "tiktok" | "shopee"; mulai: string
   return [["08:00", "11:00"], ["13:00", "15:00"], ["16:00", "18:00"], ["19:00", "21:00"]].map(([mulai, selesai]) => ({ platform: "shopee", mulai, selesai, op: 0 }));
 }
 
+/**
+ * Template skema event (Dokumen Revisi poin 10.2–10.3, dari sheet Payday Desember 2026).
+ * Twindate (double_date) memakai jam Payday hari ke-1 tiap brand sampai jam
+ * khususnya dikirim tim; ubah di Data Master → Template slot bila berbeda.
+ *   [platform, mulai, selesai, butuh_host, butuh_op]
+ */
+type EvSlot = ["tiktok" | "shopee", string, string, number, number];
+const both = (jam: [string, string][], op: number): EvSlot[] =>
+  jam.flatMap(([a, b]) => (["shopee", "tiktok"] as const).map((p): EvSlot => [p, a, b, 1, op]));
+const HEYLOCAL_PAYDAY_1 = both([["23:30", "02:00"], ["09:00", "11:00"], ["11:00", "13:00"], ["13:00", "15:00"], ["15:00", "18:00"], ["18:00", "20:00"], ["20:00", "22:00"], ["22:00", "00:00"]], 1);
+const HEYLOCAL_PAYDAY_2 = both([["08:00", "11:00"], ["13:00", "15:00"], ["16:00", "18:00"], ["19:00", "22:00"]], 1);
+const BOONABOO_PAYDAY_2: EvSlot[] = [
+  ["shopee", "08:00", "11:00", 1, 0], ["tiktok", "11:00", "14:00", 1, 0], ["shopee", "14:00", "17:00", 2, 0],
+  ["tiktok", "17:00", "18:00", 1, 0], ["shopee", "19:00", "22:00", 1, 0],
+];
+const BOONABOO_PAYDAY_1: EvSlot[] = [["shopee", "23:30", "02:00", 1, 0], ...BOONABOO_PAYDAY_2];
+const HEYMALE_PAYDAY: EvSlot[] = (
+  [["23:30", "02:00"], ["12:00", "16:00"], ["13:00", "16:00"], ["13:30", "17:30"], ["12:00", "17:00"], ["16:30", "20:30"], ["17:30", "20:30"], ["18:00", "22:00"], ["18:00", "22:00"], ["19:00", "22:00"]] as [string, string][]
+).map(([a, b]): EvSlot => ["shopee", a, b, 1, 0]);
+
+/** brand → daftar [skema, hari_event (null = setiap hari event), slot] */
+const EVENT_TEMPLATES: Record<string, [string, number | null, EvSlot[]][]> = {
+  Heylocal: [["payday", 1, HEYLOCAL_PAYDAY_1], ["payday", 2, HEYLOCAL_PAYDAY_2], ["double_date", null, HEYLOCAL_PAYDAY_1]],
+  Boonaboo: [["payday", 1, BOONABOO_PAYDAY_1], ["payday", 2, BOONABOO_PAYDAY_2], ["double_date", null, BOONABOO_PAYDAY_1]],
+  Heymale: [["payday", null, HEYMALE_PAYDAY], ["double_date", null, HEYMALE_PAYDAY]],
+};
+
 export type InitialDataResult = { dibuat: Record<string, number>; catatan: string[] };
 
 export async function loadInitialData(actor: Actor): Promise<InitialDataResult> {
@@ -194,10 +221,29 @@ export async function loadInitialData(actor: Actor): Promise<InitialDataResult> 
   }
   add("template slot", (await insertMany("slot_templates", tplRows, actor)).length);
 
+  // Template skema Payday/Twindate per brand (poin 10). Dilewati per brand+skema yang sudah punya template.
+  const evRows: Partial<Row<"slot_templates">>[] = [];
+  for (const [nama, list] of Object.entries(EVENT_TEMPLATES)) {
+    const bid = brandId(nama);
+    if (!bid) continue;
+    for (const [skema, hari_event, slots] of list) {
+      if (tpl0.some((t) => t.brand_id === bid && t.skema === skema)) continue;
+      for (const [pl, mulai, selesai, host, op] of slots) {
+        evRows.push({ brand_id: bid, skema, hari_event, platform_id: platformId(pl), studio_id: studioId, hari: null, jam_mulai: mulai, jam_selesai: selesai, butuh_host: host, butuh_op: op, aktif: true });
+      }
+    }
+  }
+  add("template slot Payday/Twindate", (await insertMany("slot_templates", evRows, actor)).length);
+
   // Kalender kampanye: Ramadan 2027 (perkiraan PRD: mulai 8 Feb, Idulfitri 9–10 Mar)
   const camp0 = await all("campaigns", { fresh: true });
   if (!camp0.some((c) => c.jenis === "ramadan" && c.tgl_mulai.startsWith("2027"))) {
     await insert("campaigns", { nama: "Ramadan 2027", jenis: "ramadan", tgl_mulai: "2027-02-08", tgl_selesai: "2027-03-08", slot_tambahan: ["22:00-02:00"], transport_aktif: true }, actor);
+    add("kampanye", 1);
+  }
+
+  if (!camp0.some((c) => c.jenis === "payday" && c.tgl_mulai <= "2026-12-25" && "2026-12-25" <= (c.tgl_selesai || c.tgl_mulai))) {
+    await insert("campaigns", { nama: "Payday Desember 2026", jenis: "payday", tgl_mulai: "2026-12-25", tgl_selesai: "2026-12-26", slot_tambahan: [], transport_aktif: true }, actor);
     add("kampanye", 1);
   }
 
@@ -211,6 +257,8 @@ export async function loadInitialData(actor: Actor): Promise<InitialDataResult> 
       "Jam template Boonaboo (6 sesi × 2 jam bergantian) dan Heymale (Shopee saja) adalah usulan; jam pastinya tidak ada di dokumen.",
       "Jabatan Dennis Wibisono Putro dan posisinya di form Heymale belum dirinci; sementara menggantikan Business Manager.",
       "Produk belum ada di dokumen; impor lewat Data Master → Impor Excel.",
+      "Template Payday mengikuti sheet Payday Desember 2026 (Heylocal & Boonaboo: hari ke-1 dan ke-2 berbeda; Heymale: satu daftar untuk setiap hari Payday). Template Twindate sementara sama dengan Payday hari ke-1; ubah di Data Master → Template slot bila jamnya berbeda.",
+      "Kalender kampanye berlaku untuk semua brand. Payday Heymale di sheet jatuh 26–27 Des, berbeda dari Heylocal/Boonaboo (25–26 Des); sesuaikan tanggal di Kalender kampanye bila perlu. Tambahkan juga tanggal Twindate (jenis Twindate) di sana.",
     ],
   };
 }
