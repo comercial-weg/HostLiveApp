@@ -11,7 +11,7 @@ import { cx } from "@/components/ui";
  */
 export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "host" | "op"; cari: string }) {
   const { days, blocks } = grid;
-  const colBg = (i: number) => (days[i].today ? "bg-indigo-50" : days[i].weekend ? "bg-slate-50" : "");
+  const colBg = (i: number) => (days[i].today ? "bg-soft" : days[i].weekend ? "bg-slate-50" : "");
   const showHost = peran !== "op";
   const showOp = peran !== "host";
 
@@ -29,7 +29,7 @@ export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "hos
                 key={d.date}
                 className={cx(
                   "sticky top-0 z-20 min-w-[112px] border-b border-r border-slate-200 px-2 py-1.5 text-left align-top font-semibold",
-                  d.today ? "bg-indigo-600 text-white" : d.weekend ? "bg-slate-100 text-slate-700" : "bg-white text-slate-700",
+                  d.today ? "bg-primary text-on-primary" : d.weekend ? "bg-slate-100 text-slate-700" : "bg-white text-slate-700",
                 )}
                 aria-current={d.today ? "date" : undefined}
               >
@@ -37,7 +37,7 @@ export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "hos
                   <span>{d.hari}</span>
                   {d.today && <span className="rounded bg-white/20 px-1 text-[10px] font-bold uppercase">Hari ini</span>}
                 </div>
-                <div className={cx("text-[11px] font-normal", d.today ? "text-indigo-100" : "text-slate-500")}>{d.label}</div>
+                <div className={cx("text-[11px] font-normal", d.today ? "text-on-primary/80" : "text-slate-500")}>{d.label}</div>
                 {d.event && (
                   <span className={cx("mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide", d.event.tone)} title={`${d.event.nama} · hari ke-${d.event.hariKe}`}>
                     {d.event.badge}{d.event.hariKe > 1 ? ` H${d.event.hariKe}` : ""}
@@ -127,7 +127,7 @@ function Sel({ x, sub, cari }: { x: GridSlot; sub: "host" | "op"; cari: string }
       prefetch={false}
       id={sub === "host" ? `sel-${x.session.id}` : undefined}
       href={`/jadwal/sesi/${x.session.id}`}
-      className={cx("block scroll-mt-28 rounded border p-0.5 hover:border-indigo-400 hover:bg-indigo-50/60 target:ring-2 target:ring-indigo-500", tone, redup && "opacity-40")}
+      className={cx("block scroll-mt-28 rounded border p-0.5 hover:border-link/40 hover:bg-soft target:ring-2 target:ring-link", tone, redup && "opacity-40")}
       title={`${k.label} — klik untuk detail, tugaskan, atau ganti`}
     >
       <div className="flex flex-wrap items-center gap-0.5">
@@ -159,8 +159,8 @@ export function GridLegend() {
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded border border-dashed border-slate-400" />Kosong/TBA</span>
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(203_213_225)_3px,rgb(203_213_225)_4px)]" />Tidak ada sesi</span>
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-full outline outline-2 outline-rose-500" />Bentrok jadwal</span>
-      <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded bg-indigo-600" />Hari ini</span>
-      <span className="inline-flex items-center gap-1"><span className="rounded bg-indigo-600 px-1 text-[9px] font-bold uppercase text-white">baru</span>Ditugaskan setelah terbit</span>
+      <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded bg-primary" />Hari ini</span>
+      <span className="inline-flex items-center gap-1"><span className="rounded bg-primary px-1 text-[9px] font-bold uppercase text-on-primary">baru</span>Ditugaskan setelah terbit</span>
     </div>
   );
 }

@@ -109,7 +109,21 @@ export function ChipOrang({
       <span className="truncate">{nama}</span>
       {porsi ? <span className="font-normal opacity-80">({porsi.toLocaleString("id-ID")}j)</span> : null}
       {bentrok ? <AlertTriangle className="h-3 w-3 shrink-0 text-rose-600" aria-label="Bentrok" /> : null}
-      {baru ? <span className="rounded bg-indigo-600 px-1 text-[9px] font-bold uppercase text-white" aria-label="Baru setelah terbit">baru</span> : null}
+      {baru ? <span className="rounded bg-primary px-1 text-[9px] font-bold uppercase text-on-primary" aria-label="Baru setelah terbit">baru</span> : null}
+    </span>
+  );
+}
+
+/** Label platform pendek (Brief UI/UX 5): TT TikTok Shop hitam, SP Shopee oranye. Platform bukan warna blok. */
+export function PlatformTag({ nama, kode }: { nama: string; kode?: string }) {
+  const k = (kode || nama).toLowerCase();
+  const tt = k.includes("tiktok");
+  const sp = k.includes("shopee");
+  const label = tt ? "TT" : sp ? "SP" : nama.slice(0, 2).toUpperCase();
+  return (
+    <span title={nama} className={"inline-flex items-center rounded px-1 text-[10px] font-bold leading-4 text-white " + (tt ? "bg-slate-900" : sp ? "bg-orange-600" : "bg-slate-500")}>
+      {label}
+      <span className="sr-only"> {nama}</span>
     </span>
   );
 }

@@ -76,7 +76,7 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
             <div className="flex flex-wrap items-center gap-1">
               <IconLabel icon={Ikon.dokumen}>Laporan sesi:</IconLabel>
               {report ? <StatusBadge status={report.status} /> : <span className="text-slate-500">belum diisi</span>}
-              {report && canTracker && <Link prefetch={false} className="text-xs text-indigo-700 underline" href={`/tracker/${s.id}`}>buka laporan</Link>}
+              {report && canTracker && <Link prefetch={false} className="text-xs text-link underline" href={`/tracker/${s.id}`}>buka laporan</Link>}
             </div>
             {s.keputusan_slot_kosong && (
               <div className="rounded-lg bg-slate-50 p-2 text-xs">

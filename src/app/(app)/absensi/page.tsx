@@ -145,7 +145,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
                     {(a.menit_terlambat ?? 0) > 0 && <div className="text-amber-700">Terlambat {a.menit_terlambat} mnt</div>}
                     {canVerify && pulang?.status === "pulang_awal" && (
                       <details className="mt-2">
-                        <summary className="cursor-pointer text-indigo-700">Kecualikan pulang awal</summary>
+                        <summary className="cursor-pointer text-link">Kecualikan pulang awal</summary>
                         <Form action={exceptEarlyAction} className="mt-1 space-y-1">
                           <input type="hidden" name="assignment_id" value={a.id} />
                           <input name="alasan" className={input + " py-1 text-xs"} placeholder="Alasan pengecualian" required />
@@ -153,7 +153,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
                         </Form>
                       </details>
                     )}
-                    {canVerify && <Link prefetch={false} className="mt-2 inline-block text-indigo-700 underline" href={`/absensi/manual?assignment=${a.id}`}>Absen manual</Link>}
+                    {canVerify && <Link prefetch={false} className="mt-2 inline-block text-link underline" href={`/absensi/manual?assignment=${a.id}`}>Absen manual</Link>}
                   </div>
                 </div>
               </Card>

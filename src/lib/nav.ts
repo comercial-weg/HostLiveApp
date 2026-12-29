@@ -1,6 +1,69 @@
-import { Feature, SessionUser, can, hasRole, isHostOrOp } from "./rbac";
+import { Feature, SessionUser, can, hasRole, isHostOrOp, isManagerial } from "./rbac";
 
 export type NavItem = { href: string; label: string; icon: string; mobile?: boolean };
+
+/** Bisa membuka Pusat approval (jadwal, izin/tukar, catatan manual, pembayaran). */
+export function canApprove(u: SessionUser) {
+  return hasRole(u, "super_admin", "manager", "koordinator", "brand_approval", "finance", "hr", "signatory");
+}
+
+/** Host/OP murni (tanpa peran pengelola): beranda = Hari Saya. */
+export function isWorkerOnly(u: SessionUser) {
+  return isHostOrOp(u) && !isManagerial(u) && !hasRole(u, "signatory");
+}
+
+export type MenuProfile = "host" | "op" | "koordinator" | "penyetuju" | "finance" | "hr" | "super_admin";
+
+/** Peran utama untuk menu (Brief UI/UX bagian 4). Akun multi-peran memakai peran tertinggi. */
+export function menuProfile(u: SessionUser): MenuProfile {
+  if (hasRole(u, "super_admin")) return "super_admin";
+  if (hasRole(u, "koordinator")) return "koordinator";
+  if (hasRole(u, "manager", "signatory", "brand_approval")) return "penyetuju";
+  if (hasRole(u, "finance")) return "finance";
+  if (hasRole(u, "hr")) return "hr";
+  if (hasRole(u, "host_inhouse", "host_freelance")) return "host";
+  return "op";
+}
+
+/** Penanda tombol "Lainnya" di bar bawah (membuka menu lengkap). */
+export const MORE_HREF = "#lainnya";
+
+/**
+ * Bar bawah HP, maksimal 5 menu sesuai peran (Brief UI/UX bagian 4).
+ * Menu yang tidak boleh dibuka akun ini tidak ditampilkan; server tetap
+ * memeriksa izin di setiap halaman.
+ */
+export function bottomNavFor(u: SessionUser, groups: { items: NavItem[] }[]): NavItem[] {
+  const allowed = new Set(groups.flatMap((g) => g.items.map((i) => i.href)));
+  const I = {
+    beranda: { href: "/", label: "Beranda", icon: "beranda" },
+    hariSaya: { href: "/", label: "Hari Saya", icon: "harisaya" },
+    jadwalSaya: { href: "/saya/jadwal", label: "Jadwal", icon: "jadwal" },
+    jadwal: { href: "/jadwal", label: "Jadwal", icon: "jadwal" },
+    pengajuan: { href: "/pengajuan", label: "Pengajuan", icon: "pengajuan" },
+    fee: { href: "/saya/fee", label: "Fee", icon: "fee" },
+    profil: { href: "/saya/profil", label: "Profil", icon: "profil" },
+    laporan: { href: "/sesi", label: "Laporan", icon: "laporan" },
+    verifikasi: { href: "/tracker", label: "Verifikasi", icon: "verifikasi" },
+    approval: { href: "/approval", label: "Approval", icon: "approval" },
+    performa: { href: "/dashboard", label: "Performa", icon: "dashboard" },
+    dashboard: { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
+    pembayaran: { href: "/pembayaran", label: "Pembayaran", icon: "pembayaran" },
+    notifikasi: { href: "/notifikasi", label: "Notifikasi", icon: "notifikasi" },
+    absensi: { href: "/absensi", label: "Absensi", icon: "absensi" },
+    lainnya: { href: MORE_HREF, label: "Lainnya", icon: "lainnya" },
+  } satisfies Record<string, NavItem>;
+  const plan: Record<MenuProfile, NavItem[]> = {
+    host: [I.hariSaya, I.jadwalSaya, I.pengajuan, I.fee, I.profil],
+    op: [I.hariSaya, I.jadwalSaya, I.laporan, I.pengajuan, I.profil],
+    koordinator: [I.beranda, I.jadwal, I.verifikasi, I.approval, I.lainnya],
+    penyetuju: [I.beranda, I.approval, I.jadwal, I.performa, I.lainnya],
+    finance: [I.beranda, I.pembayaran, I.approval, I.notifikasi, I.lainnya],
+    hr: [I.beranda, I.absensi, I.pengajuan, I.notifikasi, I.lainnya],
+    super_admin: [I.beranda, I.jadwal, I.approval, I.dashboard, I.lainnya],
+  };
+  return plan[menuProfile(u)].filter((i) => i.href === "/" || i.href === MORE_HREF || allowed.has(i.href));
+}
 
 export function navFor(u: SessionUser, unread = 0): { group: string; items: NavItem[] }[] {
   const f = (feature: Feature, level = "L") => can(u, feature, level);
@@ -12,7 +75,7 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
     {
       group: "Utama",
       items: [
-        { href: "/", label: "Beranda", icon: "beranda", mobile: true },
+        { href: "/", label: isWorkerOnly(u) ? "Hari Saya" : "Beranda", icon: isWorkerOnly(u) ? "harisaya" : "beranda", mobile: true },
         { href: "/notifikasi", label: unread ? `Notifikasi (${unread})` : "Notifikasi", icon: "notifikasi", mobile: !worker },
       ],
     },
@@ -38,6 +101,7 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
     {
       group: "Approval",
       items: [
+        canApprove(u) && { href: "/approval", label: "Pusat Approval", icon: "approval" },
         mgr && f("pengajuan") && { href: "/pengajuan", label: "Pengajuan Izin & Tukar", icon: "pengajuan" },
         f("adjustment") && { href: "/penyesuaian", label: "Catatan Manual", icon: "catatan" },
       ],
@@ -55,6 +119,7 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
         f("master") && { href: "/master", label: "Data Master", icon: "master" },
         !f("master") && hasRole(u, "brand_approval") && { href: "/master/products", label: "Produk", icon: "produk" },
         f("audit") && { href: "/audit", label: "Log Audit", icon: "audit" },
+        { href: "/saya/profil", label: "Profil & Tampilan", icon: "profil" },
       ],
     },
   ];

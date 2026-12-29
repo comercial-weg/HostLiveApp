@@ -51,7 +51,7 @@ export function FilterBar({ f, L, brandIds, action = "/dashboard", showPeople = 
           <option value="biasa">Hari biasa</option>
         </select>
       </label>
-      <div className="flex items-end"><button className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white">Terapkan</button></div>
+      <div className="flex items-end"><button className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary">Terapkan</button></div>
     </form>
   );
 }

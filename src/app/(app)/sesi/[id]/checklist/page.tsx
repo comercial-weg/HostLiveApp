@@ -44,7 +44,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
               <div className="space-y-1">
                 {g.items.map((i) => (
                   <label key={i.key} className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-3 text-sm active:bg-slate-50">
-                    <input type="checkbox" name="item" value={i.key} defaultChecked={Boolean(checked[i.key])} disabled={!canFill} className="h-5 w-5 accent-indigo-600" />
+                    <input type="checkbox" name="item" value={i.key} defaultChecked={Boolean(checked[i.key])} disabled={!canFill} className="h-5 w-5 accent-link" />
                     {i.label}
                   </label>
                 ))}
@@ -66,7 +66,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
       <PageHeader
         title="Checklist kesiapan"
         desc={`${sessionLabel(session, L)} · ${L.studioName(session.studio_id)}`}
-        actions={<Link prefetch={false} href={`/sesi/${id}/laporan`} className="text-sm text-indigo-700 hover:underline">Laporan sesi →</Link>}
+        actions={<Link prefetch={false} href={`/sesi/${id}/laporan`} className="text-sm text-link hover:underline">Laporan sesi →</Link>}
       />
       {ringkas && <Alert tone="blue">Sesi tanpa OP: host mengisi checklist versi ringkas sendiri.</Alert>}
       {section("pra_live", "Sebelum live", groups)}

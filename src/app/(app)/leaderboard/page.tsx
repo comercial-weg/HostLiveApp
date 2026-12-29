@@ -19,7 +19,7 @@ function Board({ title, rows, comps, detail, me, minNote }: { title: string; row
     <Card title={title}>
       <Table head={["#", "Nama", "Skor", ...(detail ? comps.map((c) => c[1]) : []), "Jam / sesi", "Lencana"]} empty={!rows.length}>
         {rows.map((r) => (
-          <tr key={r.user_id} className={cx(!r.memenuhi && "text-slate-400", r.user_id === me && "bg-indigo-50")}>
+          <tr key={r.user_id} className={cx(!r.memenuhi && "text-slate-400", r.user_id === me && "bg-soft")}>
             <Td className="font-semibold">{r.peringkat || "-"}</Td>
             <Td>{r.nama}{r.user_id === me ? " (Anda)" : ""}</Td>
             <Td className="tabular-nums font-semibold">{num(r.skor, 1)}</Td>

@@ -55,7 +55,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
       }
     />
   );
-  const pill = (on: boolean) => cx("rounded-full px-3 py-1 text-sm", on ? "bg-indigo-600 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200");
+  const pill = (on: boolean) => cx("rounded-full px-3 py-1 text-sm", on ? "bg-primary text-on-primary" : "bg-white text-slate-700 ring-1 ring-slate-200");
   const brandTabs = (
     <div className="no-print mb-4 flex flex-wrap items-center gap-2">
       {brands.map((b) => (
@@ -235,7 +235,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
           <div className="rounded-lg border border-slate-200 p-2">
             <div className="text-[11px] uppercase tracking-wide text-slate-500">Slot kosong terdekat</div>
             {terdekat ? (
-              <a href={`#sel-${terdekat.session.id}`} className="block text-sm font-semibold text-indigo-700 hover:underline">
+              <a href={`#sel-${terdekat.session.id}`} className="block text-sm font-semibold text-link hover:underline">
                 {namaHari(new Date(terdekat.session.tanggal + "T00:00:00Z").getUTCDay())} {fmtDate(terdekat.session.tanggal)} · {fmtRange(terdekat.session.mulai_at, terdekat.session.selesai_at)}
                 <span className="block text-[11px] font-normal text-slate-500">{L.platformName(terdekat.session.platform_id)}</span>
               </a>
@@ -297,7 +297,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
                   const warn = asg.some((a) => openViol.has(a.id));
                   const k = kelasOf(s.id);
                   return (
-                    <Link prefetch={false} id={`slot-${s.id}`} key={s.id} href={`/jadwal/sesi/${s.id}`} className={cx("block scroll-mt-20 rounded-lg border border-l-4 p-2 text-xs hover:border-indigo-300 target:ring-2 target:ring-indigo-400", SLOT_KELAS[k].kartu, platformAksen(L.platformName(s.platform_id)).garis)}>
+                    <Link prefetch={false} id={`slot-${s.id}`} key={s.id} href={`/jadwal/sesi/${s.id}`} className={cx("block scroll-mt-20 rounded-lg border border-l-4 p-2 text-xs hover:border-link/40 target:ring-2 target:ring-link", SLOT_KELAS[k].kartu, platformAksen(L.platformName(s.platform_id)).garis)}>
                       <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold">{fmtRange(s.mulai_at, s.selesai_at)}{wibParts(s.selesai_at).date !== wibParts(s.mulai_at).date && wibParts(s.selesai_at).time !== "00:00" && <span className="ml-1 font-normal text-violet-700">(selesai dini hari berikutnya)</span>}</span>
                         <span className="flex flex-wrap justify-end gap-1">{s.status === "berjalan" && <LiveBadge />}{s.campaign_id && <Badge tone="violet">kampanye</Badge>}<SlotChip kelas={k} /></span>

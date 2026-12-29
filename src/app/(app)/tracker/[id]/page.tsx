@@ -38,7 +38,7 @@ export default async function TrackerDetail({ params }: { params: Promise<{ id: 
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Verifikasi laporan" desc={`${sessionLabel(s, L)} · ${L.studioName(s.studio_id)}`} actions={<Link prefetch={false} href="/tracker" className="text-sm text-indigo-700 hover:underline">← Kembali ke antrian</Link>} />
+      <PageHeader title="Verifikasi laporan" desc={`${sessionLabel(s, L)} · ${L.studioName(s.studio_id)}`} actions={<Link prefetch={false} href="/tracker" className="text-sm text-link hover:underline">← Kembali ke antrian</Link>} />
       <Card>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           Status: <StatusBadge status={r?.status ?? "belum_diisi"} /> <ReportBadges r={r} hasOp={hasOp} />
@@ -105,7 +105,7 @@ export default async function TrackerDetail({ params }: { params: Promise<{ id: 
               <input type="hidden" name="report_id" value={r.id} />
               {hasOp && !r.dikonfirmasi_oleh && (
                 <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" name="override" className="mt-0.5 h-4 w-4 accent-indigo-600" />
+                  <input type="checkbox" name="override" className="mt-0.5 h-4 w-4 accent-link" />
                   Verifikasi tanpa konfirmasi rekan bertugas (jalur manual, tercatat di laporan)
                 </label>
               )}
@@ -116,7 +116,7 @@ export default async function TrackerDetail({ params }: { params: Promise<{ id: 
             <Form action={returnAction} className="space-y-2">
               <input type="hidden" name="report_id" value={r.id} />
               <textarea name="catatan" rows={2} className={input} placeholder="Alasan / bagian yang perlu diperbaiki" required />
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="minta_screenshot" className="h-4 w-4 accent-indigo-600" /> Wajibkan screenshot</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="minta_screenshot" className="h-4 w-4 accent-link" /> Wajibkan screenshot</label>
               <Submit kind="danger">Kembalikan</Submit>
             </Form>
           </Card>

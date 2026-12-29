@@ -22,7 +22,7 @@ export default async function SetupPage() {
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-sm shadow-sm">
           <h1 className="text-lg font-semibold">Database sedang sibuk</h1>
           <p className="mt-2 text-slate-600">{error}</p>
-          <a href="/login" className="mt-4 inline-block rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white">Coba lagi</a>
+          <a href="/login" className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 font-medium text-on-primary">Coba lagi</a>
         </div>
       </div>
     );

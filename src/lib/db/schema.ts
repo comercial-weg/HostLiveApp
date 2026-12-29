@@ -28,6 +28,8 @@ export const TABLES = {
   users: {
     nama_lengkap: "s", nama_panggilan: "s", no_wa: "s", email: "s",
     password_hash: "s", status: "s", last_login: "t",
+    // Brief UI/UX 5C: tema pilihan pengguna (standar/pink/biru/mono), tersimpan di akun.
+    tema: "s",
   },
   roles: { kode: "s", nama: "s" },
   user_roles: { user_id: "s", role_id: "s" },

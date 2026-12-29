@@ -103,7 +103,7 @@ export function BarList({ items, format = (n) => fmt(n) }: { items: { label: Rea
               <span className="shrink-0 font-medium tabular-nums">{format(i.value)}</span>
             </div>
             <div className="mt-0.5 h-2 rounded bg-slate-100">
-              <div className="h-2 rounded bg-indigo-500" style={{ width: `${(i.value / max) * 100}%` }} />
+              <div className="h-2 rounded bg-primary" style={{ width: `${(i.value / max) * 100}%` }} />
             </div>
             {i.sub && <div className="mt-0.5 text-[11px] text-slate-500">{i.sub}</div>}
           </div>

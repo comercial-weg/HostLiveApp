@@ -109,7 +109,7 @@ export default async function PengajuanPage() {
                   <Td>{l.jenis}</Td>
                   <Td>{l.assignment_id ? label(l.assignment_id) : `${fmtDate(l.tgl_mulai)}${l.tgl_selesai !== l.tgl_mulai ? " – " + fmtDate(l.tgl_selesai) : ""}`}</Td>
                   <Td>{l.alasan}</Td>
-                  <Td>{l.bukti_url ? <a className="text-indigo-700 underline" href={l.bukti_url} target="_blank">Lihat</a> : "-"}</Td>
+                  <Td>{l.bukti_url ? <a className="text-link underline" href={l.bukti_url} target="_blank">Lihat</a> : "-"}</Td>
                   <Td className="text-xs">{fmtDateTime(l.created_at)}</Td>
                   <Td>
                     <div className="flex gap-1">

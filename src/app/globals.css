@@ -12,6 +12,9 @@ body {
   .no-print {
     display: none !important;
   }
+  body {
+    background: #fff !important;
+  }
   /* Tabel jadwal (poin 10): cetak landscape, header/kolom tidak lagi sticky. */
   @page {
     size: A4 landscape;
@@ -49,4 +52,87 @@ input[type="file"]::file-selector-button {
 }
 input[type="file"]::file-selector-button:hover {
   background: #f8fafc;
+}
+
+/*
+ * Tema (Brief UI/UX 5C). Yang berubah: tombol, menu aktif, tautan, latar,
+ * cincin, layar live. Warna status (Live/kosong merah, beres hijau, perlu
+ * dicek kuning) tidak ikut tema. Akun yang belum memilih memakai Standar.
+ */
+:root,
+[data-theme="standar"] {
+  --primary: #4f39f6;
+  --on-primary: #ffffff;
+  --link: #4f39f6;
+  --accent-text: #3730a3;
+  --soft: #eef2ff;
+  --soft-strong: #e0e7ff;
+  --bg: #f8fafc;
+  --live-bg: #0f0d24;
+  --live-accent: #a78bfa;
+  --brand-heylocal: #dbeafe;
+  --brand-boonaboo: #fce7f3;
+  --brand-heymale: #ccfbf1;
+}
+[data-theme="pink"] {
+  --primary: #f9a8d4;
+  --on-primary: #500724;
+  --link: #9d174d;
+  --accent-text: #831843;
+  --soft: #fdf2f8;
+  --soft-strong: #fce7f3;
+  --bg: #fff9fc;
+  --live-bg: #2a0a1b;
+  --live-accent: #f9a8d4;
+}
+[data-theme="biru"] {
+  --primary: #93c5fd;
+  --on-primary: #172554;
+  --link: #1d4ed8;
+  --accent-text: #1e3a8a;
+  --soft: #eff6ff;
+  --soft-strong: #dbeafe;
+  --bg: #f7fbff;
+  --live-bg: #0b1730;
+  --live-accent: #93c5fd;
+}
+[data-theme="mono"] {
+  --primary: #18181b;
+  --on-primary: #ffffff;
+  --link: #18181b;
+  --accent-text: #27272a;
+  --soft: #f4f4f5;
+  --soft-strong: #e4e4e7;
+  --bg: #fafafa;
+  --live-bg: #09090b;
+  --live-accent: #fafafa;
+  /* Di monokrom brand menjadi tiga tingkat abu-abu; nama brand wajib tertulis. */
+  --brand-heylocal: #e4e4e7;
+  --brand-boonaboo: #d4d4d8;
+  --brand-heymale: #f4f4f5;
+}
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-link: var(--link);
+  --color-accent-text: var(--accent-text);
+  --color-soft: var(--soft);
+  --color-soft-strong: var(--soft-strong);
+  --color-page: var(--bg);
+  --color-live-bg: var(--live-bg);
+  --color-live-accent: var(--live-accent);
+}
+
+body {
+  background-color: var(--bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

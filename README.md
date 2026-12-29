@@ -33,6 +33,13 @@ Web app (PWA, nyaman di HP) untuk mengelola host dan OP live: jadwal, absensi fo
 - Halaman akun punya unggah **foto profil**. Template impor akun bertambah kolom `foto_profil` (tautan), `kontrak_jenis`, `kontrak_mulai`, `kontrak_selesai`, `tier_fee`, `tier_berlaku`.
 - Kolom/tab baru: `rate_cards.tier` (di akhir tab) dan tab `worker_tiers`.
 
+### Fondasi UI/UX (Brief UI/UX v2: tema, navigasi per peran, status sesi)
+- **Tema pilihan pengguna**: Standar (ungu), Pink pastel, Biru pastel, Monokrom. HP: *Profil → Tampilan*; laptop: tautan *Tampilan* di bawah sidebar. Warna ditulis sebagai variabel CSS per `data-theme` di `src/app/globals.css` (token `bg-primary`, `text-on-primary`, `text-link`, `bg-soft`, …); jangan menulis kode warna di komponen. Pilihan disimpan di akun (`users.tema`) dan cookie perangkat (`hl_tema`) supaya warna benar sejak halaman pertama. Warna status tidak ikut tema; PDF/Excel/cetak tidak terpengaruh.
+- **Navigasi per peran** (`src/lib/nav.ts`): bar bawah HP maksimal 5 menu sesuai peran utama (Host: Hari Saya · Jadwal · Pengajuan · Fee · Profil; OP: … Laporan …; Koordinator: Beranda · Jadwal · Verifikasi · Approval · Lainnya; dst.). "Lainnya" membuka menu lengkap dari bawah. 768–1023 px memakai sidebar ikon, ≥ 1024 px sidebar penuh.
+- **Beranda pengelola**: "Perlu tindakan" diurutkan menurut tenggat (item bernilai nol tidak tampil, tiap item satu tombol) dan "Studio sekarang"; diperbarui otomatis tiap menit. Daftarnya dari `src/lib/domain/queue.ts`, juga dipakai *Pusat approval* (`/approval`).
+- **Status sesi** (`src/lib/domain/session-status.ts`): Terjadwal → Absen dibuka → Belum hadir (10 menit sebelum mulai s.d. absen masuk) → Hadir → Live → Selesai → Menunggu laporan → Menunggu verifikasi → Terverifikasi. *Live* hanya menyala setelah host absen masuk.
+- Kolom baru: `users.tema` (di akhir tab).
+
 M1 Rekrutmen, M2 Onboarding, dan M7 Knowledge base (fase 2–3) sudah punya tabel di skema, tetapi belum punya layar.
 
 ## Menjalankan lokal (tanpa Google)
