@@ -24,7 +24,7 @@ export const freezeAction = safe(async (_p: ActionResult | null, fd: FormData) =
       peran: r.peran,
       skor: Math.round(r.skor * 100) / 100,
       peringkat: r.peringkat,
-      komponen: { ...r.komponen, badges: r.badges, memenuhi: r.memenuhi, jam_live: r.jam_live, sesi: r.sesi, nama: r.nama },
+      komponen: { ...r.komponen, badges: r.badges, memenuhi: r.memenuhi, jam_live: r.jam_live, sesi: r.sesi, nama: r.nama, info: r.info ?? null },
     }));
     await insertMany("leaderboard_snapshots", rows, await actorOf(u));
     return rows.length;

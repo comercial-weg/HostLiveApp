@@ -15,6 +15,7 @@ const GROUPS: { title: string; keys: SettingKey[] }[] = [
   { title: "Tracker dan verifikasi", keys: ["tracker_batas_menit", "tracker_batas_jam_koordinator", "anomali_kali_atas", "anomali_kali_bawah"] },
   { title: "Pembayaran dan catatan manual", keys: ["jam_additional", "adjustment_batas_jam_koordinator", "adjustment_batas_rupiah_koordinator"] },
   { title: "Leaderboard", keys: ["bobot_leaderboard_host", "bobot_leaderboard_op", "leaderboard_min_jam_host", "leaderboard_min_sesi_op"] },
+  { title: "Impor Seller Center", keys: ["impor_toleransi_menit", "pemetaan_impor_seller_center"] },
 ];
 
 export default async function SettingsPage() {
@@ -47,12 +48,13 @@ export default async function SettingsPage() {
                         {["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"].map((h, i) => <option key={i} value={i}>{h}</option>)}
                       </select>
                     ) : (
-                      <input name={k} defaultValue={s[k]} className={input + (k.startsWith("bobot") ? " font-mono text-xs" : "")} />
+                      <input name={k} defaultValue={s[k]} className={input + (k.startsWith("bobot") || k.startsWith("pemetaan") ? " font-mono text-xs" : "")} />
                     )}
                   </Field>
                 ))}
               </div>
-              {g.title === "Leaderboard" && <p className="mt-2 text-xs text-slate-500">Perubahan bobot berlaku mulai bulan berikutnya. Total bobot harus 100.</p>}
+              {g.title === "Leaderboard" && <p className="mt-2 text-xs text-slate-500">Perubahan bobot berlaku mulai bulan berikutnya. Bobot dinormalkan ke 100%. Komponen host yang bisa ditambah (bawaan 0): kehadiran_jadwal (kehadiran vs jadwal), laporan_lengkap (sesi berlaporan terverifikasi).</p>}
+              {g.title === "Impor Seller Center" && <p className="mt-2 text-xs text-slate-500">Field yang bisa dipetakan: waktu_mulai, tanggal, jam_mulai, durasi, gmv, views, penonton_unik, peak_viewers, avg_concurrent, avg_watch_detik, likes, komentar, share, follower_baru, tayangan_feed, impresi_produk, klik_produk, add_to_cart, pesanan, pembeli, item_terjual.</p>}
             </Card>
           ))}
           <Card title="Screenshot wajib per brand">

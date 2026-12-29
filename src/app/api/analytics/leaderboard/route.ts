@@ -13,8 +13,15 @@ export async function GET(req: Request) {
   const detail = isManagerial(u);
   const out = [...lb.host, ...lb.op].map((r) => ({
     Peran: r.peran.toUpperCase(), Peringkat: r.peringkat || "-", Nama: r.nama, Skor: r2(r.skor, 1), "Memenuhi syarat": r.memenuhi ? "ya" : "tidak",
-    "Jam live": r2(r.jam_live, 1), Sesi: r.sesi, Lencana: r.badges.join(", "),
-    ...(detail ? Object.fromEntries(Object.entries(r.komponen).map(([k, v]) => [k, r2(v, 1)])) : {}),
+    "Jam live": r2(r.jam_live, 1), "Jam hadir": r2(r.info?.jam_hadir ?? 0, 1), Sesi: r.sesi, Lencana: r.badges.join(", "),
+    "Kehadiran %": r2((r.info?.kehadiran ?? null) === null ? null : r.info!.kehadiran! * 100, 0), Terlambat: r.info?.terlambat ?? 0, "Tidak hadir": r.info?.tidak_hadir ?? 0,
+    ...(detail
+      ? {
+          GMV: r.info?.gmv ?? 0, "GMV/jam": r2(r.info?.gmv_jam ?? null, 0), "GMV/sesi": r2(r.info?.gmv_sesi ?? null, 0),
+          "CTR %": r2((r.info?.ctr ?? null) === null ? null : r.info!.ctr! * 100, 2), "CO Rate %": r2((r.info?.co_rate ?? null) === null ? null : r.info!.co_rate! * 100, 2), ATV: r2(r.info?.atv ?? null, 0),
+          ...Object.fromEntries(Object.entries(r.komponen).map(([k, v]) => [k, r2(v, 1)])),
+        }
+      : {}),
   }));
   return xlsxResponse(out, `Leaderboard ${bulan}`, `leaderboard_${bulan}${sp.brand ? "_" + sp.brand : ""}.xlsx`);
 }

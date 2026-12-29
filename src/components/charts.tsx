@@ -18,13 +18,15 @@ export function shortNum(n: number | null | undefined) {
 }
 
 /** Perubahan % dibanding periode sebelumnya. */
-export function Delta({ value, invert }: { value: number | null; invert?: boolean }) {
-  if (value === null || !Number.isFinite(value)) return <span className="text-slate-400">vs periode lalu: -</span>;
+export function Delta({ value, invert, poin }: { value: number | null; invert?: boolean; poin?: boolean }) {
+  if (value === null || !Number.isFinite(value)) return <span className="text-slate-400">Belum ada pembanding</span>;
   const up = value >= 0;
   const good = invert ? !up : up;
+  const n = Math.abs(value * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 });
+  // Pembanding ditulis dalam kata (Brief UI/UX D4), tidak hanya warna/panah.
   return (
-    <span className={good ? "text-emerald-700" : "text-rose-700"}>
-      {up ? "▲" : "▼"} {Math.abs(value * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}% vs periode lalu
+    <span className={value === 0 ? "text-slate-500" : good ? "text-emerald-700" : "text-rose-700"}>
+      {value === 0 ? "Sama dengan periode lalu" : `${up ? "▲ Naik" : "▼ Turun"} ${n}${poin ? " poin" : "%"} dari periode lalu`}
     </span>
   );
 }

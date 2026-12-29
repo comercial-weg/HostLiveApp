@@ -1,0 +1,345 @@
+import "server-only";
+import * as XLSX from "xlsx";
+import { Actor, Row, RuleError, all, insert, nowIso, update } from "../db";
+import { getSettings } from "../settings";
+import { fmtTime, wibParts } from "../time";
+import { Lookups, loadLookups, sessionLabel } from "./common";
+import { REPORT_FIELDS } from "./tracker";
+
+/**
+ * Impor export Seller Center (Dokumen Revisi poin 11.2 jalur 2 dan 11.4).
+ *
+ * Admin memilih platform dan brand lalu mengunggah file Excel/CSV hasil export.
+ * Setiap baris dicocokkan ke sesi terjadwal lewat platform + brand + waktu
+ * mulai (selisih terkecil, maksimal `impor_toleransi_menit`), lalu dibanding
+ * dengan laporan yang sudah ada:
+ *   - valid   : semua angka sama (toleransi pembulatan kecil);
+ *   - selisih : ada angka berbeda → saat diterapkan, angka file menjadi acuan
+ *               final dan perubahan tercatat di log audit;
+ *   - baru    : sesi belum punya laporan berangka → laporan dibuat dari file
+ *               (langsung terverifikasi, sumber "seller_center");
+ *   - tidak cocok / ganda: tidak diterapkan.
+ *
+ * Pemetaan kolom per platform bisa disesuaikan di Pengaturan
+ * (`pemetaan_impor_seller_center`, JSON) tanpa ubah kode: nama kolom di file
+ * (huruf besar/kecil diabaikan) → field laporan.
+ */
+
+export type ImportField = keyof Row<"live_reports"> | "waktu_mulai" | "tanggal" | "jam_mulai" | "durasi";
+
+const NUM_FIELDS = new Set(REPORT_FIELDS.map((f) => f.key as string));
+
+/** Pemetaan bawaan. Nama kolom ditulis huruf kecil. */
+export const DEFAULT_MAPPING: Record<"tiktok" | "shopee", Record<string, string[]>> = {
+  tiktok: {
+    waktu_mulai: ["live start time", "start time", "waktu mulai", "live time", "launched time", "start date"],
+    tanggal: ["date", "tanggal"],
+    jam_mulai: ["start hour", "jam mulai"],
+    durasi: ["duration", "live duration", "durasi"],
+    gmv: ["gmv", "gross revenue", "attributed gmv", "live gmv", "gmv (rp)", "revenue"],
+    views: ["views", "live views", "total views", "penayangan"],
+    penonton_unik: ["viewers", "unique viewers", "penonton"],
+    peak_viewers: ["peak viewers", "pcu", "peak concurrent users", "penonton puncak"],
+    avg_concurrent: ["avg. concurrent viewers", "average concurrent viewers", "acu"],
+    avg_watch_detik: ["avg. viewing duration", "average viewing duration", "avg. watch time", "avg viewing duration"],
+    likes: ["likes", "suka"],
+    komentar: ["comments", "komentar"],
+    share: ["shares", "dibagikan"],
+    follower_baru: ["new followers", "follows", "pengikut baru"],
+    tayangan_feed: ["live impressions", "impressions", "impresi live"],
+    impresi_produk: ["product impressions", "impresi produk"],
+    klik_produk: ["product clicks", "klik produk"],
+    pesanan: ["orders", "sku orders", "paid orders", "pesanan"],
+    pembeli: ["buyers", "customers", "pembeli"],
+    item_terjual: ["items sold", "units sold", "produk terjual"],
+  },
+  shopee: {
+    waktu_mulai: ["waktu mulai", "waktu mulai live", "start time", "tanggal & waktu mulai", "waktu live"],
+    tanggal: ["tanggal", "date"],
+    jam_mulai: ["jam mulai"],
+    durasi: ["durasi", "durasi live", "duration"],
+    gmv: ["penjualan", "penjualan (rp)", "total penjualan", "gmv", "sales"],
+    views: ["penonton", "total penonton", "views", "jumlah penonton"],
+    penonton_unik: ["penonton unik", "viewers", "pengunjung"],
+    peak_viewers: ["penonton terbanyak", "penonton puncak", "pcu", "peak viewers"],
+    avg_concurrent: ["rata-rata penonton bersamaan", "acu"],
+    avg_watch_detik: ["rata-rata durasi menonton", "rata-rata waktu menonton", "avg. viewing duration"],
+    likes: ["suka", "likes"],
+    komentar: ["komentar", "comments"],
+    share: ["dibagikan", "share", "shares"],
+    follower_baru: ["pengikut baru", "new followers"],
+    tayangan_feed: ["impresi live", "tayangan"],
+    impresi_produk: ["impresi produk", "product impressions"],
+    klik_produk: ["klik produk", "product clicks"],
+    add_to_cart: ["tambah ke keranjang", "add to cart", "masuk keranjang"],
+    pesanan: ["pesanan", "total pesanan", "orders"],
+    pembeli: ["pembeli", "buyers"],
+    item_terjual: ["produk terjual", "unit terjual", "items sold"],
+  },
+};
+
+export const IMPORT_FIELD_LABEL: Record<string, string> = Object.fromEntries([
+  ...REPORT_FIELDS.map((f) => [f.key, f.label]),
+  ["waktu_mulai", "Waktu mulai (tanggal + jam)"],
+  ["tanggal", "Tanggal (jika terpisah)"],
+  ["jam_mulai", "Jam mulai (jika terpisah)"],
+  ["durasi", "Durasi live"],
+]);
+
+export function platformKind(L: Lookups, platformId: string): "tiktok" | "shopee" {
+  const p = L.platform.get(platformId);
+  return /shopee/i.test(`${p?.kode ?? ""} ${p?.nama ?? ""}`) ? "shopee" : "tiktok";
+}
+
+export async function mappingFor(kind: "tiktok" | "shopee") {
+  const settings = await getSettings();
+  const base = DEFAULT_MAPPING[kind];
+  try {
+    const custom = JSON.parse(settings.pemetaan_impor_seller_center || "{}") as Record<string, Record<string, string[] | string>>;
+    const c = custom[kind] ?? {};
+    const out: Record<string, string[]> = { ...base };
+    for (const [field, alias] of Object.entries(c)) {
+      const list = (Array.isArray(alias) ? alias : [alias]).map((a) => String(a).trim().toLowerCase()).filter(Boolean);
+      if (list.length) out[field] = [...list, ...(base[field] ?? [])];
+    }
+    return out;
+  } catch {
+    return base;
+  }
+}
+
+// ── Pembacaan nilai ───────────────────────────────────────────────────────
+
+/** "Rp1.234.567", "1,234", "12,5", "12.5K", "3,2%" → angka. */
+export function parseNumber(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  let t = String(v).trim().replace(/^rp\.?\s*/i, "").replace(/idr\s*/i, "").replace(/\s/g, "").replace(/%$/, "");
+  if (!t || t === "-" || t === "--") return null;
+  let mult = 1;
+  const suf = /([kmb]|rb|jt)$/i.exec(t);
+  if (suf) {
+    const s = suf[1].toLowerCase();
+    mult = s === "k" || s === "rb" ? 1e3 : s === "m" || s === "jt" ? 1e6 : 1e9;
+    t = t.slice(0, -suf[1].length);
+  }
+  const hasDot = t.includes("."), hasComma = t.includes(",");
+  if (hasDot && hasComma) {
+    if (t.lastIndexOf(",") > t.lastIndexOf(".")) t = t.replace(/\./g, "").replace(",", ".");
+    else t = t.replace(/,/g, "");
+  } else if (hasDot) {
+    if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  } else if (hasComma) {
+    t = /^-?\d{1,3}(,\d{3})+$/.test(t) ? t.replace(/,/g, "") : t.replace(",", ".");
+  }
+  const n = Number(t) * mult;
+  return Number.isFinite(n) ? n : null;
+}
+
+/** "01:30:00", "1h 30m", "90 menit", "1 jam 30 menit", 90 → menit. */
+export function parseMinutes(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return v > 0 && v < 1 ? Math.round(v * 24 * 60) : v; // pecahan hari Excel
+  const t = String(v).trim().toLowerCase();
+  const hms = /^(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(t);
+  if (hms) return hms[3] !== undefined ? Number(hms[1]) * 60 + Number(hms[2]) + Number(hms[3]) / 60 : Number(hms[1]) * 60 + Number(hms[2]);
+  const h = /(\d+(?:[.,]\d+)?)\s*(h|jam|hr|hour)/.exec(t);
+  const m = /(\d+(?:[.,]\d+)?)\s*(m(?!s)|min|menit)/.exec(t);
+  const s = /(\d+(?:[.,]\d+)?)\s*(s|dtk|detik|sec)/.exec(t);
+  if (h || m || s) return (h ? parseFloat(h[1].replace(",", ".")) * 60 : 0) + (m ? parseFloat(m[1].replace(",", ".")) : 0) + (s ? parseFloat(s[1].replace(",", ".")) / 60 : 0);
+  return parseNumber(t);
+}
+
+function parseSeconds(v: unknown): number | null {
+  if (typeof v === "string" && /[:a-z]/i.test(v)) {
+    const m = parseMinutes(v);
+    return m === null ? null : Math.round(m * 60);
+  }
+  if (typeof v === "number" && v > 0 && v < 1) return Math.round(v * 86400);
+  return parseNumber(v);
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Nilai sel tanggal/waktu → ISO UTC, dibaca sebagai jam WIB. */
+export function parseStart(dateV: unknown, timeV?: unknown): string | null {
+  let y = 0, mo = 0, d = 0, H = 0, M = 0;
+  const fromSerial = (n: number) => {
+    const c = XLSX.SSF.parse_date_code(n);
+    if (!c) return false;
+    y = c.y; mo = c.m; d = c.d; H = c.H; M = c.M;
+    return true;
+  };
+  if (typeof dateV === "number") {
+    if (!fromSerial(dateV)) return null;
+  } else if (typeof dateV === "string" && dateV.trim()) {
+    const t = dateV.trim();
+    let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T,]+(\d{1,2})[:.](\d{2}))?/.exec(t);
+    if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; H = +(m[4] ?? 0); M = +(m[5] ?? 0); }
+    else if ((m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T,]+(\d{1,2})[:.](\d{2}))?/.exec(t))) { d = +m[1]; mo = +m[2]; y = +m[3]; H = +(m[4] ?? 0); M = +(m[5] ?? 0); }
+    else return null;
+  } else return null;
+  if (timeV !== undefined && timeV !== null && timeV !== "") {
+    if (typeof timeV === "number") {
+      const frac = timeV % 1;
+      const mins = Math.round(frac * 24 * 60);
+      H = Math.floor(mins / 60); M = mins % 60;
+    } else {
+      const tm = /(\d{1,2})[:.](\d{2})/.exec(String(timeV));
+      if (tm) { H = +tm[1]; M = +tm[2]; }
+    }
+  }
+  if (!y || !mo || !d) return null;
+  return new Date(`${y}-${pad(mo)}-${pad(d)}T${pad(H)}:${pad(M)}:00+07:00`).toISOString();
+}
+
+// ── Pembacaan file dan pencocokan ─────────────────────────────────────────
+
+export type MatchStatus = "valid" | "selisih" | "baru" | "tidak_cocok" | "ganda" | "tidak_terbaca";
+
+export type ImportRow = {
+  baris: number;
+  status: MatchStatus;
+  mulai: string | null;
+  session_id?: string;
+  sesi?: string;
+  report_id?: string;
+  values: Record<string, number>;
+  durasi_menit: number | null;
+  diff: { field: string; lama: number | null; baru: number }[];
+  pesan?: string;
+};
+
+export type ImportPreview = {
+  kind: "tiktok" | "shopee";
+  kolom: { header: string; field: string | null }[];
+  rows: ImportRow[];
+  ringkasan: Record<MatchStatus, number>;
+};
+
+function readSheet(buf: Buffer, fileName: string) {
+  const isCsv = /\.csv$/i.test(fileName);
+  const wb = XLSX.read(isCsv ? buf.toString("utf8") : buf, { type: isCsv ? "string" : "buffer", cellDates: false, raw: isCsv });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  if (!ws) throw new RuleError("File tidak berisi sheet.");
+  const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: "" });
+  // Header = baris pertama (dari 10 teratas) yang memuat kolom waktu mulai/tanggal.
+  return aoa;
+}
+
+const same = (a: number | null, b: number) => a !== null && Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.001);
+
+export async function previewImport(buf: Buffer, fileName: string, platformId: string, brandId: string): Promise<ImportPreview> {
+  const L = await loadLookups();
+  const kind = platformKind(L, platformId);
+  const mapping = await mappingFor(kind);
+  const settings = await getSettings();
+  const tol = Number(settings.impor_toleransi_menit) || 60;
+  const aoa = readSheet(buf, fileName);
+  const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  const fieldOf = (h: string) => Object.entries(mapping).find(([, aliases]) => aliases.includes(h))?.[0] ?? null;
+  const hi = aoa.slice(0, 10).findIndex((r) => r.map(norm).some((h) => { const f = fieldOf(h); return f === "waktu_mulai" || f === "tanggal"; }));
+  if (hi < 0) throw new RuleError(`Kolom waktu mulai tidak ditemukan. Kolom yang dikenali untuk ${kind === "shopee" ? "Shopee" : "TikTok"}: ${mapping.waktu_mulai.join(", ")}. Sesuaikan pemetaan kolom di Pengaturan bila nama kolom di file berbeda.`);
+  const header = aoa[hi].map(norm);
+  const kolom = header.map((h) => ({ header: h, field: h ? fieldOf(h) : null })).filter((k) => k.header);
+  const col = (field: string) => header.findIndex((h) => fieldOf(h) === field);
+  const cStart = col("waktu_mulai"), cDate = col("tanggal"), cTime = col("jam_mulai"), cDur = col("durasi");
+
+  const [sessions, reports] = await Promise.all([all("live_sessions", { fresh: true }), all("live_reports", { fresh: true })]);
+  const cands = sessions.filter((s) => s.brand_id === brandId && s.platform_id === platformId && s.status !== "batal");
+  const repBySession = new Map(reports.map((r) => [r.session_id, r]));
+  const used = new Map<string, number>();
+  const rows: ImportRow[] = [];
+
+  aoa.slice(hi + 1).forEach((r, i) => {
+    if (!r.some((v) => v !== "" && v !== null)) return;
+    const baris = hi + i + 2;
+    const mulai = cStart >= 0 ? parseStart(r[cStart], cTime >= 0 ? r[cTime] : undefined) : cDate >= 0 ? parseStart(r[cDate], cTime >= 0 ? r[cTime] : undefined) : null;
+    const values: Record<string, number> = {};
+    header.forEach((h, ci) => {
+      const f = fieldOf(h);
+      if (!f || !NUM_FIELDS.has(f)) return;
+      const n = f === "avg_watch_detik" ? parseSeconds(r[ci]) : parseNumber(r[ci]);
+      if (n !== null) values[f] = n;
+    });
+    const durasi = cDur >= 0 ? parseMinutes(r[cDur]) : null;
+    if (!mulai) {
+      rows.push({ baris, status: "tidak_terbaca", mulai: null, values, durasi_menit: durasi, diff: [], pesan: "Waktu mulai tidak terbaca." });
+      return;
+    }
+    const t = new Date(mulai).getTime();
+    const best = cands
+      .map((s) => ({ s, d: Math.abs(new Date(s.mulai_at).getTime() - t) / 60_000 }))
+      .filter((x) => x.d <= tol)
+      .sort((a, b) => a.d - b.d)[0];
+    if (!best) {
+      rows.push({ baris, status: "tidak_cocok", mulai, values, durasi_menit: durasi, diff: [], pesan: `Tidak ada sesi ${L.brandName(brandId)} ${L.platformName(platformId)} dalam ±${tol} menit dari ${fmtTime(mulai)} ${wibParts(mulai).date}.` });
+      return;
+    }
+    const s = best.s;
+    const sesi = sessionLabel(s, L);
+    if (used.has(s.id)) {
+      rows.push({ baris, status: "ganda", mulai, session_id: s.id, sesi, values, durasi_menit: durasi, diff: [], pesan: `Sesi yang sama sudah dipakai baris ${used.get(s.id)}.` });
+      return;
+    }
+    used.set(s.id, baris);
+    const rep = repBySession.get(s.id);
+    const hasNumbers = rep && REPORT_FIELDS.some((f) => rep[f.key as keyof typeof rep] !== null && rep[f.key as keyof typeof rep] !== undefined);
+    if (!rep || !hasNumbers) {
+      rows.push({ baris, status: "baru", mulai, session_id: s.id, sesi, report_id: rep?.id, values, durasi_menit: durasi, diff: [] });
+      return;
+    }
+    const diff = Object.entries(values)
+      .map(([field, baru]) => ({ field, lama: (rep[field as keyof typeof rep] as number | null) ?? null, baru }))
+      .filter((d) => !same(d.lama, d.baru));
+    rows.push({ baris, status: diff.length ? "selisih" : "valid", mulai, session_id: s.id, sesi, report_id: rep.id, values, durasi_menit: durasi, diff });
+  });
+
+  const ringkasan = { valid: 0, selisih: 0, baru: 0, tidak_cocok: 0, ganda: 0, tidak_terbaca: 0 } as Record<MatchStatus, number>;
+  for (const r of rows) ringkasan[r.status]++;
+  return { kind, kolom, rows, ringkasan };
+}
+
+/** Menerapkan hasil pratinjau: selisih diperbarui (acuan final file), baru dibuat. */
+export async function applyImport(preview: ImportPreview, fileUrl: string, fileName: string, actor: Actor) {
+  const sessions = new Map((await all("live_sessions", { fresh: true })).map((s) => [s.id, s]));
+  let diperbarui = 0, dibuat = 0;
+  for (const r of preview.rows) {
+    if (r.status !== "selisih" && r.status !== "baru") continue;
+    const s = sessions.get(r.session_id!);
+    if (!s) continue;
+    const aktual: Partial<Row<"live_reports">> = {};
+    if (r.mulai && r.durasi_menit) {
+      aktual.mulai_aktual = r.mulai;
+      aktual.selesai_aktual = new Date(new Date(r.mulai).getTime() + r.durasi_menit * 60_000).toISOString();
+    }
+    if (r.status === "selisih" && r.report_id) {
+      const patch = Object.fromEntries(r.diff.map((d) => [d.field, d.baru])) as Partial<Row<"live_reports">>;
+      const ket = r.diff.map((d) => `${d.field} ${d.lama ?? "-"}→${d.baru}`).join(", ");
+      await update("live_reports", r.report_id, { ...patch, sumber: "seller_center" }, actor, `impor seller center (${fileName}): ${ket}`.slice(0, 480));
+      diperbarui++;
+    } else if (r.status === "baru") {
+      const data: Partial<Row<"live_reports">> = {
+        ...(r.values as Partial<Row<"live_reports">>),
+        ...aktual,
+        sumber: "seller_center",
+        status: "diverifikasi",
+        verified_by: actor?.id ?? "",
+        verified_at: nowIso(),
+        diisi_oleh: actor?.id ?? "",
+        catatan_verifikasi: `Dibuat dari impor Seller Center (${fileName}); angka file menjadi acuan final.`,
+      };
+      if (r.report_id) await update("live_reports", r.report_id, data, actor, `impor seller center (${fileName}): laporan dilengkapi dari file`);
+      else await insert("live_reports", { session_id: s.id, ...data }, actor);
+      dibuat++;
+    }
+  }
+  const gagal = preview.rows.filter((r) => ["tidak_cocok", "ganda", "tidak_terbaca"].includes(r.status));
+  await insert("data_imports", {
+    jenis: `seller_center_${preview.kind}`, file_url: fileUrl, jumlah_baris: preview.rows.length,
+    baris_berhasil: diperbarui + dibuat + preview.ringkasan.valid, baris_gagal: gagal.length,
+    catatan_error: { ringkasan: preview.ringkasan, diperbarui, dibuat, gagal: gagal.slice(0, 50).map((g) => ({ baris: g.baris, pesan: g.pesan })) },
+    diimpor_oleh: actor?.id ?? "",
+  }, actor);
+  return { diperbarui, dibuat, valid: preview.ringkasan.valid, gagal: gagal.length };
+}

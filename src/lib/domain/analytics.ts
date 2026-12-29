@@ -19,7 +19,8 @@ export type Filters = {
   user: string;
   hari: string; // "0".."6" (0 = Minggu) atau ""
   jam: string; // jam mulai "0".."23" atau ""
-  kampanye: "" | "kampanye" | "biasa";
+  /** Jenis live: "" | "biasa" | "kampanye" | jenis kampanye (payday, double_date, ...). */
+  kampanye: string;
 };
 
 type SP = Record<string, string | string[] | undefined>;
@@ -30,7 +31,7 @@ export function parseFilters(sp: SP): Filters {
   const to = /^\d{4}-\d{2}-\d{2}$/.test(g("to")) ? g("to") : today;
   const from = /^\d{4}-\d{2}-\d{2}$/.test(g("from")) ? g("from") : addDays(to, -27);
   const k = g("kampanye");
-  return { from, to, brand: g("brand"), platform: g("platform"), user: g("user"), hari: g("hari"), jam: g("jam"), kampanye: k === "kampanye" || k === "biasa" ? k : "" };
+  return { from, to, brand: g("brand"), platform: g("platform"), user: g("user"), hari: g("hari"), jam: g("jam"), kampanye: /^[a-z_]{1,20}$/.test(k) ? k : "" };
 }
 
 export function filterQuery(f: Partial<Filters>, extra: Record<string, string> = {}) {
@@ -57,7 +58,7 @@ export function median(xs: (number | null | undefined)[]): number | null {
 export type Raw = Awaited<ReturnType<typeof loadRaw>>;
 
 export async function loadRaw() {
-  const [sessions, reports, assignments, attendance, leaves, swaps, checklists, paymentItems, reportProducts, products, weeks, certifications, acks] = await Promise.all([
+  const [sessions, reports, assignments, attendance, leaves, swaps, checklists, paymentItems, reportProducts, products, weeks, certifications, acks, campaigns] = await Promise.all([
     all("live_sessions"),
     all("live_reports"),
     all("session_assignments"),
@@ -71,10 +72,12 @@ export async function loadRaw() {
     all("schedule_weeks"),
     all("certifications"),
     all("article_acknowledgements"),
+    all("campaigns"),
   ]);
   const L = await loadLookups();
   return {
-    L, sessions, reports, assignments, attendance, leaves, swaps, checklists, paymentItems, reportProducts, products, weeks, certifications, acks,
+    L, sessions, reports, assignments, attendance, leaves, swaps, checklists, paymentItems, reportProducts, products, weeks, certifications, acks, campaigns,
+    campaignJenis: new Map(campaigns.map((c) => [c.id, c.jenis])),
     sessionById: new Map(sessions.map((s) => [s.id, s])),
     reportBySession: new Map(reports.map((r) => [r.session_id, r])),
     asgById: new Map(assignments.map((a) => [a.id, a])),
@@ -135,6 +138,7 @@ export function sessionRows(u: SessionUser, raw: Raw, f: Filters, slotAvg = slot
     if (f.jam !== "" && String(p.hour) !== f.jam) continue;
     if (f.kampanye === "kampanye" && !s.campaign_id) continue;
     if (f.kampanye === "biasa" && s.campaign_id) continue;
+    if (f.kampanye && f.kampanye !== "kampanye" && f.kampanye !== "biasa" && raw.campaignJenis.get(s.campaign_id) !== f.kampanye) continue;
     const asg = activeAssignments(raw.assignments, s.id);
     if (f.user && !asg.some((a) => a.user_id === f.user)) continue;
     const r = raw.reportBySession.get(s.id);
@@ -159,6 +163,7 @@ export type Summary = ReturnType<typeof summarize>;
 export function summarize(rows: SessionRow[]) {
   const v = rows.filter((x) => x.verified && x.r);
   let gmv = 0, jam = 0, pesanan = 0, views = 0, pembeli = 0, klik = 0, atc = 0, items = 0, impresi = 0, biaya = 0, gmvIklan = 0;
+  let viewers = 0, likes = 0, komentar = 0, share = 0, follower = 0, impresiLive = 0, avdSum = 0, avdN = 0;
   for (const x of v) {
     const r = x.r!;
     gmv += nz(r.gmv);
@@ -172,7 +177,18 @@ export function summarize(rows: SessionRow[]) {
     impresi += nz(r.impresi_produk);
     biaya += nz(r.biaya_iklan);
     if (nz(r.biaya_iklan) > 0) gmvIklan += nz(r.gmv);
+    viewers += nz(r.penonton_unik);
+    likes += nz(r.likes);
+    komentar += nz(r.komentar);
+    share += nz(r.share);
+    follower += nz(r.follower_baru);
+    impresiLive += nz(r.tayangan_feed);
+    if (r.avg_watch_detik !== null && r.avg_watch_detik !== undefined) {
+      avdSum += nz(r.avg_watch_detik);
+      avdN++;
+    }
   }
+  const engagement = likes + komentar + share;
   return {
     sesi: v.length, gmv, jam, pesanan, views, pembeli, klik, atc, items, impresi, biaya, gmvIklan,
     gmv_jam: ratio(gmv, jam),
@@ -180,7 +196,48 @@ export function summarize(rows: SessionRow[]) {
     konversi: ratio(pembeli, views),
     aov: ratio(gmv, pesanan),
     roas: ratio(gmvIklan, biaya),
+    // Poin 11.1: KPI tambahan (nama metrik diseragamkan antarplatform, lihat kpi.ts).
+    viewers, likes, komentar, share, follower, engagement,
+    impresi_live: impresiLive,
+    er: ratio(engagement, views),
+    avd: avdN ? avdSum / avdN : null,
+    ttr: ratio(views, impresiLive),
+    ctr: ratio(klik, impresi),
+    co_rate: ratio(pesanan, klik),
+    gmv_sesi: ratio(gmv, v.length),
   };
+}
+
+/** Breakdown per hari (poin 11.1): nilai metrik terpilih per tanggal, total dan per platform. */
+export function dailyBreakdown(rows: SessionRow[], L: Lookups, f: Filters, metrik: string) {
+  const dates: string[] = [];
+  for (let d = f.from; d <= f.to; d = addDays(d, 1)) dates.push(d);
+  const val = (list: SessionRow[]) => {
+    const v = (summarize(list) as unknown as Record<string, number | null>)[metrik];
+    return typeof v === "number" && Number.isFinite(v) ? v : 0;
+  };
+  const byDate = new Map<string, SessionRow[]>();
+  for (const x of rows) byDate.set(x.s.tanggal, [...(byDate.get(x.s.tanggal) ?? []), x]);
+  const platforms = [...new Set(rows.filter((x) => x.verified).map((x) => x.s.platform_id))];
+  const total = dates.map((d) => val(byDate.get(d) ?? []));
+  const series = [
+    { name: "Total", values: total },
+    ...(platforms.length > 1 ? platforms.map((p) => ({ name: L.platformName(p), values: dates.map((d) => val((byDate.get(d) ?? []).filter((x) => x.s.platform_id === p))) })) : []),
+  ];
+  const lengkap = dates.map((d) => {
+    const list = (byDate.get(d) ?? []).filter((x) => !["batal", "kosong"].includes(x.s.status) && x.s.selesai_at < new Date().toISOString());
+    return { selesai: list.length, terverifikasi: list.filter((x) => x.verified).length };
+  });
+  return { dates, series, lengkap };
+}
+
+/** Kelengkapan data (poin 11.5): sesi selesai tanpa laporan terverifikasi tidak dihitung sebagai nol. */
+export function dataCompleteness(rows: SessionRow[]) {
+  const now = new Date().toISOString();
+  const selesai = rows.filter((x) => x.s.status !== "batal" && x.s.selesai_at < now && (x.asg.length > 0 || x.verified));
+  const terverifikasi = selesai.filter((x) => x.verified).length;
+  const menunggu = selesai.filter((x) => x.r && x.r.status === "diajukan").length;
+  return { selesai: selesai.length, terverifikasi, menunggu, belum: selesai.length - terverifikasi - menunggu };
 }
 
 export function change(cur: number | null, prev: number | null) {
@@ -208,7 +265,7 @@ export function heatmap(rows: SessionRow[]) {
     days: [1, 2, 3, 4, 5, 6, 0],
     get: (wd: number, h: number) => {
       const c = cells.get(`${wd}|${h}`);
-      return c ? { avgViews: c.views / c.n, avgPeak: c.peak / c.n, gmvJam: ratio(c.gmv, c.jam), n: c.n } : null;
+      return c ? { avgViews: c.views / c.n, avgPeak: c.peak / c.n, gmvJam: ratio(c.gmv, c.jam), gmv: c.gmv, n: c.n } : null;
     },
   };
 }
@@ -301,6 +358,16 @@ export type PersonStats = {
   idx_gmv_jam: number | null;
   idx_gpm: number | null;
   idx_konversi: number | null;
+  // Poin 11/12: host leaderboard (satu sumber dengan dashboard).
+  klik: number;
+  impresi: number;
+  gmv_sesi: number | null;
+  ctr: number | null;
+  co_rate: number | null;
+  /** Sesi terjadwal yang sudah lewat (penyebut kehadiran & kelengkapan laporan). */
+  sesi_lewat: number;
+  /** Sesi terjadwal yang sudah lewat dan laporannya terverifikasi. */
+  laporan_lengkap: number | null;
   tepat_waktu: number;
   terlambat: number;
   menit_terlambat: number;
@@ -361,6 +428,7 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
         gmv: 0, pesanan: 0, pembeli: 0, items: 0, komentar: 0, follower: 0,
         gmv_jam: null, pesanan_jam: null, penonton_jam: null, gpm: null, konversi: null, aov: null, daya_tahan: null, komentar_per_1000: null, follower_per_1000: null,
         idx_gmv_jam: null, idx_gpm: null, idx_konversi: null,
+        klik: 0, impresi: 0, gmv_sesi: null, ctr: null, co_rate: null, sesi_lewat: 0, laporan_lengkap: null,
         tepat_waktu: 0, terlambat: 0, menit_terlambat: 0, pulang_awal: 0, tidak_hadir: 0, lupa_checkout: 0, luar_lokasi: 0, manual: 0, hadir_total: 0,
         kehadiran: null, ketepatan: null,
         izin: 0, sakit: 0, sakit_tanpa_surat: 0, libur: 0, izin_mendadak: 0, tukar_shift: 0, ambil_slot: 0,
@@ -383,6 +451,8 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
   }
   const weekById = new Map(raw.weeks.map((w) => [w.id, w]));
   const dijadwalkanLewat = new Map<string, number>();
+  const verifLewat = new Map<string, number>();
+  const hadirLewat = new Map<string, number>();
   const best = new Map<string, { id: string; gmv_jam: number | null; idx: number | null }[]>();
 
   for (const x of rows) {
@@ -401,7 +471,11 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
       if (masuk && pulang && masuk.waktu_server && pulang.waktu_server) {
         p.menit_aktual += Math.max(0, Math.round((new Date(pulang.waktu_server).getTime() - new Date(masuk.waktu_server).getTime()) / 60_000));
       }
-      if (past) dijadwalkanLewat.set(a.user_id, (dijadwalkanLewat.get(a.user_id) ?? 0) + 1);
+      if (past) {
+        dijadwalkanLewat.set(a.user_id, (dijadwalkanLewat.get(a.user_id) ?? 0) + 1);
+        if (x.verified) verifLewat.set(a.user_id, (verifLewat.get(a.user_id) ?? 0) + 1);
+        if (a.status === "hadir" || a.status === "terlambat") hadirLewat.set(a.user_id, (hadirLewat.get(a.user_id) ?? 0) + 1);
+      }
       if (a.status === "hadir") p.tepat_waktu++;
       if (a.status === "terlambat") {
         p.terlambat++;
@@ -433,6 +507,8 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
         p.items += nz(r.item_terjual);
         p.komentar += nz(r.komentar);
         p.follower += nz(r.follower_baru);
+        p.klik += nz(r.klik_produk);
+        p.impresi += nz(r.impresi_produk);
         p.peringatan += nz(r.jumlah_peringatan);
         const pk = peakAcc.get(a.user_id) ?? { peak: 0, conc: 0, nPeak: 0, nConc: 0 };
         if (r.peak_viewers !== null) {
@@ -512,6 +588,9 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
     p.gpm = p.views ? (p.gmv / p.views) * 1000 : null;
     p.konversi = ratio(p.pembeli, p.views);
     p.aov = ratio(p.gmv, p.pesanan);
+    p.gmv_sesi = ratio(p.gmv, p.sesi_terverifikasi);
+    p.ctr = ratio(p.klik, p.impresi);
+    p.co_rate = ratio(p.pesanan, p.klik);
     p.komentar_per_1000 = p.views && p.komentar ? (p.komentar / p.views) * 1000 : null;
     p.follower_per_1000 = p.views && p.follower ? (p.follower / p.views) * 1000 : null;
     const pk = peakAcc.get(p.user_id);
@@ -528,7 +607,10 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
     }
     p.hadir_total = p.tepat_waktu + p.terlambat;
     const lewat = dijadwalkanLewat.get(p.user_id) ?? 0;
-    p.kehadiran = lewat ? p.hadir_total / lewat : null;
+    // Kehadiran vs jadwal: hanya sesi yang sudah lewat di pembilang dan penyebut (maks 100%).
+    p.kehadiran = lewat ? Math.min(1, (hadirLewat.get(p.user_id) ?? 0) / lewat) : null;
+    p.sesi_lewat = lewat;
+    p.laporan_lengkap = lewat ? (verifLewat.get(p.user_id) ?? 0) / lewat : null;
     const denom = p.tepat_waktu + p.terlambat + p.tidak_hadir;
     p.ketepatan = denom ? p.tepat_waktu / denom : null;
     const bl = (best.get(p.user_id) ?? []).filter((b) => b.gmv_jam !== null).sort((a, b) => nz(b.idx ?? b.gmv_jam) - nz(a.idx ?? a.gmv_jam));
@@ -692,7 +774,41 @@ export type LeaderRow = {
   badges: string[];
   jam_live: number;
   sesi: number;
+  /** Rincian kinerja & kedisiplinan (poin 12), dari personStats yang sama dengan dashboard. */
+  info?: LeaderInfo;
 };
+
+export type LeaderInfo = {
+  jam_hadir: number;
+  sesi_terverifikasi: number;
+  gmv: number;
+  gmv_jam: number | null;
+  gmv_sesi: number | null;
+  ctr: number | null;
+  co_rate: number | null;
+  atv: number | null;
+  kehadiran: number | null;
+  terlambat: number;
+  tidak_hadir: number;
+  laporan_tepat: number | null;
+};
+
+/** Label komponen skor; komponen tambahan berbobot 0 secara bawaan sehingga skor lama tidak berubah. */
+export const LEADER_COMP_LABEL: Record<string, string> = {
+  gmv_jam: "Indeks GMV/jam", gpm: "Indeks GPM", konversi: "Indeks konversi", kehadiran: "Ketepatan waktu",
+  kehadiran_jadwal: "Kehadiran vs jadwal", laporan_lengkap: "Sesi berlaporan terverifikasi",
+  laporan_tepat: "Laporan tepat waktu", lolos_verifikasi: "Lolos tanpa dikembalikan", checklist: "Checklist lengkap", qc: "QC (fase 3)",
+};
+
+export type LeaderWeights = { host: Record<string, number>; op: Record<string, number> };
+
+function leaderInfo(p: PersonStats): LeaderInfo {
+  return {
+    jam_hadir: p.menit_aktual / 60, sesi_terverifikasi: p.sesi_terverifikasi, gmv: p.gmv, gmv_jam: p.gmv_jam, gmv_sesi: p.gmv_sesi,
+    ctr: p.ctr, co_rate: p.co_rate, atv: p.aov, kehadiran: p.kehadiran, terlambat: p.terlambat, tidak_hadir: p.tidak_hadir,
+    laporan_tepat: p.laporan_diisi ? p.laporan_tepat / p.laporan_diisi : null,
+  };
+}
 
 function monthRange(bulan: string) {
   const [y, m] = bulan.split("-").map(Number);
@@ -717,7 +833,7 @@ function parseWeights(json: string, fallback: Record<string, number>) {
 }
 
 /** Leaderboard bulanan. Seluruh orang dalam lingkup brand (bukan hanya user) — dipakai juga untuk posisi host/OP sendiri. */
-export async function leaderboard(bulan: string, brandId: string, raw?: Raw): Promise<{ host: LeaderRow[]; op: LeaderRow[] }> {
+export async function leaderboard(bulan: string, brandId: string, raw?: Raw): Promise<{ host: LeaderRow[]; op: LeaderRow[]; weights: LeaderWeights; data: ReturnType<typeof dataCompleteness> }> {
   raw ??= await loadRaw();
   const settings = await getSettings();
   const { from, to } = monthRange(bulan);
@@ -727,6 +843,7 @@ export async function leaderboard(bulan: string, brandId: string, raw?: Raw): Pr
   const rows = sessionRows(all, raw, f, avg);
   const stats = personStats(raw, rows, f, avg);
   const wh = parseWeights(settings.bobot_leaderboard_host, { gmv_jam: 40, gpm: 20, konversi: 15, kehadiran: 15, qc: 10 });
+  const weightsShown: LeaderWeights = { host: {}, op: {} };
   // QC (fase 3) belum ada: bobotnya dibagi ke tiga indeks pertama secara proporsional.
   if (wh.qc) {
     const base = wh.gmv_jam + wh.gpm + wh.konversi || 1;
@@ -753,8 +870,13 @@ export async function leaderboard(bulan: string, brandId: string, raw?: Raw): Pr
   const op: LeaderRow[] = [];
   for (const p of stats.values()) {
     if (p.peran === "host") {
-      const comp = { gmv_jam: p.idx_gmv_jam, gpm: p.idx_gpm, konversi: p.idx_konversi, kehadiran: p.ketepatan !== null ? p.ketepatan * 100 : null };
-      host.push({ user_id: p.user_id, nama: p.nama, peran: "host", skor: score(comp, wh), peringkat: 0, memenuhi: p.jam_live >= minJam, komponen: comp, badges: [], jam_live: p.jam_live, sesi: p.sesi });
+      const comp = {
+        gmv_jam: p.idx_gmv_jam, gpm: p.idx_gpm, konversi: p.idx_konversi, kehadiran: p.ketepatan !== null ? p.ketepatan * 100 : null,
+        // Komponen opsional (bobot bawaan 0): diaktifkan admin di Pengaturan.
+        kehadiran_jadwal: p.kehadiran !== null ? p.kehadiran * 100 : null,
+        laporan_lengkap: p.laporan_lengkap !== null ? p.laporan_lengkap * 100 : null,
+      };
+      host.push({ user_id: p.user_id, nama: p.nama, peran: "host", skor: score(comp, wh), peringkat: 0, memenuhi: p.jam_live >= minJam, komponen: comp, badges: [], jam_live: p.jam_live, sesi: p.sesi, info: leaderInfo(p) });
     } else {
       const comp = {
         laporan_tepat: p.laporan_diisi ? (p.laporan_tepat / p.laporan_diisi) * 100 : null,
@@ -763,7 +885,7 @@ export async function leaderboard(bulan: string, brandId: string, raw?: Raw): Pr
         kehadiran: p.ketepatan !== null ? p.ketepatan * 100 : null,
         gmv_jam: p.idx_gmv_jam,
       };
-      op.push({ user_id: p.user_id, nama: p.nama, peran: "op", skor: score(comp, wo), peringkat: 0, memenuhi: p.sesi >= minSesi, komponen: comp, badges: [], jam_live: p.jam_live, sesi: p.sesi });
+      op.push({ user_id: p.user_id, nama: p.nama, peran: "op", skor: score(comp, wo), peringkat: 0, memenuhi: p.sesi >= minSesi, komponen: comp, badges: [], jam_live: p.jam_live, sesi: p.sesi, info: leaderInfo(p) });
     }
   }
   const rank = (list: LeaderRow[]) => {
@@ -778,7 +900,11 @@ export async function leaderboard(bulan: string, brandId: string, raw?: Raw): Pr
   if (topGmv) topGmv.badges.push("Top GMV/jam");
   const topTime = [...eligible, ...op.filter((o) => o.memenuhi)].sort((a, b) => nz(b.komponen.kehadiran) - nz(a.komponen.kehadiran))[0];
   if (topTime && nz(topTime.komponen.kehadiran) > 0) topTime.badges.push("Paling Tepat Waktu");
-  return { host, op };
+  const tw = (w: Record<string, number>) => Object.values(w).reduce((a, b) => a + (b || 0), 0) || 1;
+  const shown = (w: Record<string, number>) => Object.fromEntries(Object.entries(w).filter(([, v]) => v).map(([k, v]) => [k, (v / tw(w)) * 100]));
+  weightsShown.host = shown(wh);
+  weightsShown.op = shown(wo);
+  return { host, op, weights: weightsShown, data: dataCompleteness(rows) };
 }
 
 /** Rising Star: kenaikan skor terbesar dibanding bulan sebelumnya. */

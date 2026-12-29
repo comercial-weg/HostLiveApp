@@ -10,7 +10,7 @@ const NUMERIC: SettingKey[] = [
   "radius_default_meter", "jeda_minimal_jam", "batas_jam_inhouse_mingguan", "batas_jam_freelance_mingguan",
   "maks_jam_tanpa_jeda", "tracker_batas_menit", "tracker_batas_jam_koordinator", "anomali_kali_atas",
   "anomali_kali_bawah", "adjustment_batas_jam_koordinator", "adjustment_batas_rupiah_koordinator",
-  "leaderboard_min_jam_host", "leaderboard_min_sesi_op", "hari_publikasi_jadwal",
+  "leaderboard_min_jam_host", "leaderboard_min_sesi_op", "hari_publikasi_jadwal", "impor_toleransi_menit",
 ];
 const JSON_KEYS: SettingKey[] = ["bobot_leaderboard_host", "bobot_leaderboard_op"];
 const RANGE_KEYS: SettingKey[] = ["jam_malam_perempuan", "jam_additional"];
@@ -31,6 +31,14 @@ export const saveSettingsAction = safe(async (_p: ActionResult | null, fd: FormD
     const label = key.replace(/_/g, " ");
     if (NUMERIC.includes(key) && (v === "" || !Number.isFinite(Number(v)) || Number(v) < 0)) errors.push(`${label}: harus angka ≥ 0`);
     if (key === "hari_publikasi_jadwal" && !(Number(v) >= 0 && Number(v) <= 6)) errors.push(`${label}: 0–6`);
+    if (key === "pemetaan_impor_seller_center") {
+      try {
+        const o = JSON.parse(v || "{}") as unknown;
+        if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error();
+      } catch {
+        errors.push(`${label}: format JSON salah, contoh {"shopee":{"gmv":["Penjualan Bersih"]}}`);
+      }
+    }
     if (JSON_KEYS.includes(key)) {
       try {
         const o = JSON.parse(v) as Record<string, number>;
