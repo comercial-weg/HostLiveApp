@@ -18,9 +18,9 @@ export function PageHeader({ title, desc, actions }: { title: string; desc?: Rea
   );
 }
 
-export function Card({ title, children, className, actions }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
+export function Card({ title, children, className, actions, id }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode; id?: string }) {
   return (
-    <section className={cx("min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:rounded-xl", className)}>
+    <section id={id} className={cx("min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:rounded-xl", className)}>
       {(title || actions) && (
         <div className="mb-3 flex items-center justify-between gap-2">
           {title && <h2 className="text-base font-semibold text-slate-800">{title}</h2>}

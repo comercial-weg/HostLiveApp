@@ -408,7 +408,29 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
       let rateId = "";
       let nominal = adj.nilai_rupiah ?? 0;
       const j = adj.nilai_jam ?? 0;
-      if (adj.jenis === "tarif_khusus") {
+      let jenisJam = "penyesuaian";
+      if (adj.jenis === "transport_payday") {
+        // Satu transport per orang per hari: transport otomatis kampanye didahulukan.
+        const key = `transport|${adj.user_id}|${date}`;
+        if (taken.has(key)) {
+          skipped.push(`${adj.nomor}: transport ${fmtDate(date)} sudah dihitung`);
+          taken.add(`adj|${adj.id}`);
+          continue;
+        }
+        taken.add(key);
+        jenisJam = "transport";
+      } else if (adj.jenis === "lembur_payday") {
+        const tier = kind.jenis === "host" && kind.status_kerja === "freelance" ? tierAt(ctx.tiers, adj.user_id, date) : "";
+        const rate = ["lembur_additional", "lembur_reguler", "reguler"].map((jj) => pickRate(ctx, { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: brand, jenis_jam: jj, date, tier })).find(Boolean);
+        if (!rate) {
+          missing.add(`tarif lembur ${kind.jenis} ${kind.status_kerja} untuk ${adj.nomor}`);
+          continue;
+        }
+        tarif = rate.nilai ?? 0;
+        rateId = rate.id;
+        nominal = Math.round(j * tarif);
+        jenisJam = rate.jenis_jam === "reguler" ? "penyesuaian" : rate.jenis_jam;
+      } else if (adj.jenis === "tarif_khusus") {
         tarif = j ? Math.round(nominal / j) : 0;
       } else if (j) {
         const base = kind.status_kerja === "inhouse" ? ["reguler", "lembur_reguler"] : ["reguler"];
@@ -424,8 +446,8 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
       }
       taken.add(`adj|${adj.id}`);
       newItems.push({
-        period_id: p.id, user_id: adj.user_id, assignment_id: "", rate_id: rateId, jenis_jam: "penyesuaian",
-        jam_atau_hari: j, tarif, nominal, adjustment_id: adj.id,
+        period_id: p.id, user_id: adj.user_id, assignment_id: "", rate_id: rateId, jenis_jam: jenisJam,
+        jam_atau_hari: jenisJam === "transport" ? 1 : j, tarif: jenisJam === "transport" ? nominal : tarif, nominal, adjustment_id: adj.id,
         keterangan: `${adj.nomor} · ${jenisLabel(adj.jenis)}`,
         status_konfirmasi_host: "", batal: false, request_id: "", brand_id: brand, tanggal: date,
       });

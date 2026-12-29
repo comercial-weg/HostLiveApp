@@ -40,6 +40,16 @@ Web app (PWA, nyaman di HP) untuk mengelola host dan OP live: jadwal, absensi fo
 - **Status sesi** (`src/lib/domain/session-status.ts`): Terjadwal → Absen dibuka → Belum hadir (10 menit sebelum mulai s.d. absen masuk) → Hadir → Live → Selesai → Menunggu laporan → Menunggu verifikasi → Terverifikasi. *Live* hanya menyala setelah host absen masuk.
 - Kolom baru: `users.tema` (di akhir tab).
 
+### Layar HP Host/OP (Brief UI/UX M1–M6, revisi poin 13–15)
+- **Hari Saya** (`/` untuk Host/OP): strip minggu, kartu sesi berikutnya (jam, brand, platform, studio, pasangan) dengan satu tombol utama sesuai tahap, lalu urutan sesi hari ini dan besok. Aturan absen dihitung sekali di `src/lib/domain/my-sessions.ts` dan dipakai juga oleh *Sesi & Absen* dan layar live.
+- **Layar live** (`/sesi/live/[assignment]`): latar gelap, cincin sisa waktu memakai jam server, tombol absen pulang (peringatan bila lebih awal dari `toleransi_pulang_awal_menit`), kendala, checklist, laporan.
+- **Checklist** dengan progres "x dari y selesai"; kendala langsung dikirim ke Koordinator (seperti sebelumnya).
+- **Laporan tiga langkah**: angka utama → bukti dan produk → periksa dan kirim (ringkasan, AOV otomatis, field wajib yang kosong). Isian juga disimpan di perangkat setiap berubah dan bisa dilanjutkan setelah aplikasi tertutup.
+- **Pengajuan**: kartu jenis dengan batas waktunya dan status terakhir (Diajukan → Rekan setuju → Koordinator).
+- **Jadwal personal (poin 13)**: *Jadwal Saya* menampilkan tabel mingguan seperti tabel Koordinator; sel milik pengguna bertanda "Saya", pasangan tugas tetap bernama, sel orang lain ditulis "Terisi" (nama disamarkan di server). Di HP tetap ada daftar per hari dengan nama pasangan.
+- **Detail orang (poin 14)** `/orang/[id]`: foto, nama, peran, status kerja, brand, status akun, masa kontrak (penanda ≤ 30 hari), tier untuk pengelola. Rekening, kontak darurat, dan tanggal lahir hanya Super Admin/HR. Host/OP hanya bisa membuka rekan yang bertugas bersamanya. Nama di detail slot jadwal, Hari Saya, dan Jadwal Saya bisa diklik.
+- **Lembur & transport Payday (poin 15)** `/pengajuan/payday`: Host in-house dan OP memilih sesi Payday/Twindate atau midnight sale yang sudah dijalani (45 hari terakhir). Disimpan sebagai catatan manual jenis `lembur_payday` / `transport_payday`, jadi alur setuju/tolak, log audit, dan masuk hitungan fee mengikuti catatan manual. Lembur = jam di luar jadwal (jam additional dalam jadwal sudah otomatis), wajib bukti, dihargai tarif lembur additional → lembur reguler → reguler. Transport tidak bisa diajukan bila tanggalnya sudah dapat transport otomatis kampanye, dan tetap maksimal satu per orang per hari.
+
 M1 Rekrutmen, M2 Onboarding, dan M7 Knowledge base (fase 2–3) sudah punya tabel di skema, tetapi belum punya layar.
 
 ## Menjalankan lokal (tanpa Google)

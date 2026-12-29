@@ -101,7 +101,7 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
               const hasLogs = logs.some((l) => l.assignment_id === a.id && l.aktif);
               return (
                 <tr key={a.id} className={isActiveAssignment(a) ? "" : "opacity-50"}>
-                  <Td className="font-medium"><Orang nama={L.userName(a.user_id)} /></Td>
+                  <Td className="font-medium"><Link prefetch={false} href={`/orang/${a.user_id}`} className="hover:underline"><Orang nama={L.userName(a.user_id)} /></Link></Td>
                   <Td><IconLabel icon={a.peran === "host" ? Ikon.host : Ikon.op}>{a.peran.toUpperCase()}</IconLabel></Td>
                   <Td>
                     {canManage && isActiveAssignment(a) && a.peran === "host" && multiHost ? (

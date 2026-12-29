@@ -14,6 +14,7 @@ import { AnomalyNotice, Evidence, MetricsGrid, ReportValues } from "../../../tra
 import { addEventAction, confirmReportAction, saveReportAction } from "./actions";
 import { OcrInput, OcrPanel, OcrProvider, OcrSelect, OcrTag } from "./ocr";
 import { ocrEnabled } from "@/lib/ocr";
+import { ReportSteps, ReviewSummary, Step } from "./steps";
 
 export const dynamic = "force-dynamic";
 
@@ -148,6 +149,8 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
           <Form action={saveReportAction} className="space-y-4">
             <input type="hidden" name="session_id" value={id} />
             <OcrProvider initial={ocrInitial} evidenceCount={evidence.length}>
+            <ReportSteps storageKey={`hl_laporan_${id}`} savedAt={report?.updated_at ?? ""}>
+            <Step n={1}>
             {/* Panel baca foto hanya tampil bila ANTHROPIC_API_KEY diisi; tanpa itu form murni manual. */}
             {ocrEnabled() && (
               <OcrPanel
@@ -183,6 +186,8 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
               <label className="mt-2 block"><span className="mb-1 block text-xs font-medium text-slate-600">Biaya iklan live (Rp) — wajib jika ada iklan</span>
                 <input type="number" min={0} step="any" name="biaya_iklan" className={input} defaultValue={v("biaya_iklan")} /></label>
             </div>
+            </Step>
+            <Step n={2}>
             <fieldset>
               <legend className="mb-1 text-xs font-medium text-slate-600">3 produk terlaris (dari katalog){products.length ? " *" : ""}<OcrTag names={["produk_1", "produk_2", "produk_3", "qty_1", "qty_2", "qty_3", "gmvp_1", "gmvp_2", "gmvp_3"]} /></legend>
               {products.length === 0 && <p className="text-xs text-slate-400">Belum ada produk brand ini di data master.</p>}
@@ -227,11 +232,16 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
               <input type="file" name="screenshot" accept="image/*" multiple className="block w-full text-sm" />
             </label>
             {evidence.length > 0 && <Evidence items={evidence} />}
+            </Step>
+            <Step n={3}>
+            <ReviewSummary fields={required.map((f) => ({ key: f.key, label: f.label, required: f.required === true || (f.required === "shopee" && shopee) }))} />
             <div className="flex gap-2">
               <Submit kind="secondary" name="submit" value="0" className="flex-1">Simpan draf</Submit>
               <Submit name="submit" value="1" className="flex-1">Ajukan laporan</Submit>
             </div>
-            <p className="text-xs text-slate-400">* wajib saat mengajukan. Angka dicek otomatis (pembeli ≤ pesanan, peak ≤ penonton, rentang GMV, dll.).</p>
+            <p className="text-xs text-slate-400">* wajib saat mengajukan. Angka dicek otomatis (pembeli ≤ pesanan, peak ≤ penonton, rentang GMV, dll.); angka di luar batas anomali di Pengaturan diberi peringatan.</p>
+            </Step>
+            </ReportSteps>
             </OcrProvider>
           </Form>
         </Card>

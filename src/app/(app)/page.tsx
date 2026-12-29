@@ -5,13 +5,15 @@ import { all } from "@/lib/db";
 import { hasRole } from "@/lib/rbac";
 import { isWorkerOnly } from "@/lib/nav";
 import { getSettings } from "@/lib/settings";
-import { loadLookups, scopeByBrand, sessionLabel } from "@/lib/domain/common";
+import { loadLookups, scopeByBrand } from "@/lib/domain/common";
 import { loadQueue, type QueueKind } from "@/lib/domain/queue";
 import { sessionPhase, type SessionPhase } from "@/lib/domain/session-status";
 import { perluKeputusan, slotKelas } from "@/lib/domain/slot";
-import { addDays, fmtDate, fmtDateTime, fmtRange, todayWib } from "@/lib/time";
-import { Ikon, IconLabel, PlatformTag } from "@/components/icons";
+import { addDays, fmtDate, fmtDateTime, fmtRange, fmtTime, todayWib } from "@/lib/time";
+import { PlatformTag } from "@/components/icons";
 import { PhaseBadge } from "@/components/phase-badge";
+import { NextSessionCard } from "@/components/my-session-card";
+import { currentOrNext, loadMySessions, type MySession } from "@/lib/domain/my-sessions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Alert, Card, PageHeader, cx, rupiah } from "@/components/ui";
 
@@ -37,11 +39,10 @@ const KIND_ICON: Record<QueueKind, [LucideIcon, string]> = {
 export default async function Home({ searchParams }: { searchParams: Promise<{ ditolak?: string }> }) {
   const u = await requireUser();
   const sp = await searchParams;
+  const ditolak = sp.ditolak && <Alert tone="red">Anda tidak punya akses ke halaman tersebut.</Alert>;
+  if (isWorkerOnly(u)) return <WorkerHome uid={u.id} nama={u.nama} alert={ditolak} />;
   const L = await loadLookups();
   const now = new Date();
-  const ditolak = sp.ditolak && <Alert tone="red">Anda tidak punya akses ke halaman tersebut.</Alert>;
-
-  if (isWorkerOnly(u)) return <WorkerHome uid={u.id} nama={u.nama} L={L} alert={ditolak} />;
 
   const [queue, sessions, assignments, logs, settings, notifs, requests, leaves] = await Promise.all([
     loadQueue(u, L, now),
@@ -204,40 +205,85 @@ function FinanceCard({ requests, L }: { requests: Awaited<ReturnType<typeof all<
   );
 }
 
-/** Beranda sementara Host/OP; diganti layar "Hari Saya" (Brief UI/UX M1). */
-async function WorkerHome({ uid, nama, L, alert }: { uid: string; nama: string; L: Awaited<ReturnType<typeof loadLookups>>; alert: React.ReactNode }) {
-  const [sessions, assignments, logs, reports, settings] = await Promise.all([all("live_sessions"), all("session_assignments"), all("attendance_logs"), all("live_reports"), getSettings()]);
-  const today = todayWib();
+/** Hari Saya (Brief UI/UX M1): kartu sesi berikutnya di atas, lalu urutan sesi hari ini dan besok. */
+async function WorkerHome({ uid, nama, alert }: { uid: string; nama: string; alert: React.ReactNode }) {
   const now = new Date();
-  const bukaMenit = Number(settings.checkin_buka_menit) || 30;
-  const mine = assignments
-    .filter((a) => a.user_id === uid && !["batal", "diganti"].includes(a.status))
-    .map((a) => ({ a, s: sessions.find((s) => s.id === a.session_id)! }))
-    .filter((x) => x.s && (x.s.tanggal === today || x.s.tanggal === addDays(today, 1)))
-    .sort((x, y) => x.s.mulai_at.localeCompare(y.s.mulai_at));
+  const today = todayWib();
+  const monday = addDays(today, -((new Date(today + "T00:00:00Z").getUTCDay() + 6) % 7));
+  const { list, L, settings, bukaMenit } = await loadMySessions(uid, { from: addDays(today, -1), to: addDays(monday, 6) > addDays(today, 1) ? addDays(monday, 6) : addDays(today, 1), now });
+  const toleransi = Number(settings.toleransi_pulang_awal_menit) || 10;
+  const next = currentOrNext(list, now);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const todays = list.filter((m) => m.s.tanggal === today);
+  const besok = list.filter((m) => m.s.tanggal === addDays(today, 1));
+  const perluKonfirmasi = list.filter((m) => m.a.status === "dijadwalkan" && m.s.tanggal >= today).length;
+  const bagian = (iso: string) => {
+    const h = Number(fmtTime(iso).slice(0, 2));
+    return h < 11 ? "Pagi" : h < 15 ? "Siang" : h < 18 ? "Sore" : "Malam";
+  };
+  const DOW = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
   return (
-    <div className="space-y-4">
-      <PageHeader title={`Halo, ${nama}`} desc={fmtDate(today, true)} />
+    <div className="mx-auto max-w-lg space-y-4">
+      <AutoRefresh seconds={60} />
+      <div>
+        <div className="text-sm text-slate-500">{fmtDate(today, true)}</div>
+        <h1 className="text-[22px] font-bold lg:text-2xl">Halo, {nama.split(" ")[0]}</h1>
+      </div>
       {alert}
-      <Card title="Sesi hari ini dan besok" actions={<Link prefetch={false} href="/sesi" className="text-sm text-link">Sesi & Absen →</Link>}>
-        {mine.length === 0 ? (
-          <p className="text-sm text-slate-500">Tidak ada sesi hari ini atau besok.</p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {mine.map(({ a, s }) => (
-              <li key={a.id}>
-                <Link prefetch={false} href="/sesi" className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <span>
-                    <span className="block font-medium">{sessionLabel(s, L)}</span>
-                    <span className="flex items-center gap-2 text-xs text-slate-500"><IconLabel icon={Ikon.studio}>{L.studioName(s.studio_id)}</IconLabel><IconLabel icon={a.peran === "op" ? Ikon.op : Ikon.host}>{a.peran.toUpperCase()}</IconLabel></span>
+      <nav aria-label="Minggu ini" className="grid grid-cols-7 gap-1">
+        {days.map((d, i) => {
+          const n = list.filter((m) => m.s.tanggal === d).length;
+          const isToday = d === today;
+          return (
+            <Link key={d} prefetch={false} href="/saya/jadwal" className={cx("flex flex-col items-center rounded-xl py-2 text-xs", isToday ? "bg-primary text-on-primary" : "bg-white text-slate-600 ring-1 ring-slate-200")}>
+              <span>{DOW[i]}</span>
+              <span className="text-base font-bold">{Number(d.slice(8))}</span>
+              <span className={cx("mt-0.5 h-1.5 w-1.5 rounded-full", n ? (isToday ? "bg-on-primary" : "bg-link") : "bg-transparent")} aria-hidden />
+              <span className="sr-only">{n} sesi</span>
+            </Link>
+          );
+        })}
+      </nav>
+      {perluKonfirmasi > 0 && (
+        <Alert tone="amber"><Link prefetch={false} href="/saya/jadwal" className="underline">{perluKonfirmasi} jadwal perlu Anda konfirmasi</Link></Alert>
+      )}
+      {next ? (
+        <NextSessionCard m={next} L={L} bukaMenit={bukaMenit} toleransi={toleransi} now={now} />
+      ) : (
+        <Card><p className="py-4 text-center text-sm text-slate-500">Tidak ada sesi terjadwal dalam waktu dekat. <Link prefetch={false} href="/saya/jadwal" className="text-link underline">Lihat jadwal</Link></p></Card>
+      )}
+      <Timeline title="Hari ini" items={todays.filter((m) => m !== next)} L={L} bagian={bagian} empty={next && next.s.tanggal === today ? "Tidak ada sesi lain hari ini." : "Tidak ada sesi hari ini."} />
+      {besok.length > 0 && <Timeline title="Besok" items={besok.filter((m) => m !== next)} L={L} bagian={bagian} />}
+    </div>
+  );
+}
+
+function Timeline({ title, items, L, bagian, empty }: { title: string; items: MySession[]; L: Awaited<ReturnType<typeof loadLookups>>; bagian: (iso: string) => string; empty?: string }) {
+  if (!items.length && !empty) return null;
+  let last = "";
+  return (
+    <Card title={title}>
+      {!items.length ? <p className="text-sm text-slate-500">{empty}</p> : (
+        <ul>
+          {items.map((m) => {
+            const b = bagian(m.s.mulai_at);
+            const head = b !== last ? ((last = b), b) : null;
+            return (
+              <li key={m.a.id}>
+                {head && <div className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-400 first:mt-0">{head}</div>}
+                <Link prefetch={false} href={m.phase === "live" || m.phase === "hadir" ? `/sesi/live/${m.a.id}` : "/sesi"} className="flex items-center gap-3 border-b border-slate-100 py-2.5 last:border-0">
+                  <span className="w-[92px] shrink-0 text-sm font-semibold tabular-nums">{fmtRange(m.s.mulai_at, m.s.selesai_at)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-sm">{L.brandName(m.s.brand_id)} <PlatformTag nama={L.platformName(m.s.platform_id)} kode={L.platform.get(m.s.platform_id)?.kode} /></span>
+                    <span className="block truncate text-xs text-slate-500">{m.a.peran.toUpperCase()} · {L.studioName(m.s.studio_id)}{m.partners.length ? ` · dengan ${m.partners.map((p) => p.nama).join(", ")}` : ""}</span>
                   </span>
-                  <PhaseBadge phase={sessionPhase({ session: s, logs: logs.filter((l) => l.assignment_id === a.id), report: reports.find((r) => r.session_id === s.id), now, bukaMenit })} />
+                  <PhaseBadge phase={m.phase} />
                 </Link>
               </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-    </div>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }

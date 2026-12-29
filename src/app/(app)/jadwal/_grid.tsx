@@ -9,7 +9,12 @@ import { cx } from "@/components/ui";
  * tetap terlihat saat digeser (sticky), hari ini disorot, akhir pekan diarsir,
  * tanggal event ber-badge, chip nama berwarna, sel kosong garis putus-putus.
  */
-export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "host" | "op"; cari: string }) {
+/**
+ * `meId` mengaktifkan mode jadwal personal (revisi poin 13): sel milik pengguna
+ * ditandai "Saya", pasangan tugasnya tetap bernama, sel orang lain disamarkan
+ * "Terisi", dan sel tidak bisa diklik ke halaman Koordinator.
+ */
+export function JadwalGrid({ grid, peran, cari, meId }: { grid: Grid; peran: "" | "host" | "op"; cari: string; meId?: string }) {
   const { days, blocks } = grid;
   const colBg = (i: number) => (days[i].today ? "bg-soft" : days[i].weekend ? "bg-slate-50" : "");
   const showHost = peran !== "op";
@@ -94,7 +99,7 @@ export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "hos
                             <div className="h-full min-h-7 rounded bg-[repeating-linear-gradient(135deg,transparent,transparent_4px,rgb(226_232_240)_4px,rgb(226_232_240)_5px)]" title="Tidak ada sesi di jam ini pada tanggal ini" />
                           ) : (
                             <div className="space-y-1">
-                              {cell.map((x) => <Sel key={x.session.id} x={x} sub={sub} cari={cari} />)}
+                              {cell.map((x) => (meId ? <SelPersonal key={x.session.id} x={x} sub={sub} meId={meId} /> : <Sel key={x.session.id} x={x} sub={sub} cari={cari} />))}
                             </div>
                           )}
                         </td>
@@ -146,6 +151,32 @@ function Sel({ x, sub, cari }: { x: GridSlot; sub: "host" | "op"; cari: string }
       </div>
       {sub === "host" && x.kelas === "kosong" && !x.session.keputusan_slot_kosong && <div className="mt-0.5 px-1 text-[10px] font-medium text-rose-700">belum ada keputusan</div>}
     </Link>
+  );
+}
+
+function SelPersonal({ x, sub, meId }: { x: GridSlot; sub: "host" | "op"; meId: string }) {
+  const people = sub === "host" ? x.hosts : x.ops;
+  const butuh = sub === "host" ? x.butuhHost : x.butuhOp;
+  const mine = [...x.hosts, ...x.ops].some((p) => p.userId === meId);
+  const kurang = Math.max(0, butuh - people.length);
+  return (
+    <div className={cx("rounded border p-0.5", mine ? "border-link bg-soft" : "border-transparent")}>
+      <div className="flex flex-wrap items-center gap-0.5">
+        {people.map((p) =>
+          p.userId === meId ? (
+            <span key={p.assignmentId} className="inline-flex items-center rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-on-primary">Saya{p.porsi ? ` · ${p.porsi}j` : ""}</span>
+          ) : mine ? (
+            <Link key={p.assignmentId} prefetch={false} href={`/orang/${p.userId}`} className="hover:underline"><ChipOrang nama={p.nama} seed={p.userId} peran={sub} porsi={p.porsi} bentrok="" sorot={false} baru={false} /></Link>
+          ) : (
+            <span key={p.assignmentId} className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[11px] text-slate-500">Terisi</span>
+          ),
+        )}
+        {Array.from({ length: kurang }, (_, i) => (
+          <span key={i} className="inline-flex items-center rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] text-slate-500">{sub === "host" ? "Kosong/TBA" : "OP kosong"}</span>
+        ))}
+        {sub === "op" && butuh === 0 && !people.length && <span className="px-1 text-[11px] text-slate-300">—</span>}
+      </div>
+    </div>
   );
 }
 

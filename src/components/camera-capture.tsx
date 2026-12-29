@@ -156,7 +156,7 @@ export function CameraCapture({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black text-white">
       <div className="flex items-center justify-between px-4 py-3">
-        <div className="font-semibold">{jenis === "masuk" ? "Check-in" : "Check-out"}</div>
+        <div className="font-semibold">{jenis === "masuk" ? "Absen masuk" : "Absen pulang"}</div>
         <button onClick={onClose} className="rounded-lg px-3 py-1 text-sm ring-1 ring-white/40">Tutup</button>
       </div>
       <div className="relative flex-1 overflow-hidden">
@@ -166,7 +166,7 @@ export function CameraCapture({
       </div>
       <div className="space-y-2 bg-slate-900 px-4 pb-6 pt-3 text-sm">
         <div className="text-xs text-slate-300">
-          {pos ? `Lokasi OK (±${Math.round(pos.coords.accuracy)} m)` : geoErr || "Mencari lokasi GPS…"}
+          {pos ? `Lokasi terbaca (±${Math.round(pos.coords.accuracy)} m)` : geoErr || "Mencari lokasi GPS…"}
         </div>
         {camErr && <div className="rounded bg-rose-900/60 px-3 py-2 text-xs">{camErr}</div>}
         {error && <div className="rounded bg-rose-900/60 px-3 py-2 text-xs whitespace-pre-line">{error}</div>}
@@ -178,13 +178,13 @@ export function CameraCapture({
         )}
         {!photo ? (
           <button onClick={capture} disabled={busy || !!camErr || !ready} className={cx(btn.primary, "w-full py-4 text-base")}>
-            {busy ? "Menyiapkan…" : ready ? "📸 Ambil foto" : "Membuka kamera…"}
+            {busy ? "Menyiapkan…" : ready ? "Ambil foto (kamera depan)" : "Membuka kamera…"}
           </button>
         ) : (
           <div className="grid grid-cols-2 gap-2">
             <button onClick={() => { setPhoto(null); setToken(null); setNeedReason(null); }} disabled={busy} className={cx(btn.secondary, "py-4 text-base")}>Ulangi</button>
             <button onClick={send} disabled={busy || !pos || (!!needReason && !alasan.trim())} className={cx(btn.primary, "py-4 text-base")}>
-              {busy ? "Mengirim…" : "Kirim"}
+              {busy ? "Mengirim…" : jenis === "masuk" ? "Kirim absen masuk" : "Kirim absen pulang"}
             </button>
           </div>
         )}
