@@ -37,6 +37,13 @@ export const COLUMNS: Record<ImportKind, ColDef[]> = {
     { key: "nama_rekening", label: "nama_rekening", contoh: "Fatimah Azzahra", ket: "" },
     { key: "npwp", label: "npwp", contoh: "", ket: "Opsional" },
     { key: "kontak_darurat", label: "kontak_darurat", contoh: "Ibu - 08111111111", ket: "Nama, hubungan, nomor" },
+    // Revisi #18: foto proper & masa kontrak (#14), tier fee host freelance (#19).
+    { key: "foto_profil", label: "foto_profil", contoh: "", ket: "Opsional; tautan gambar yang bisa dibuka. Foto juga bisa diunggah di halaman akun" },
+    { key: "kontrak_jenis", label: "kontrak_jenis", contoh: "freelance", ket: "freelance/pkwt; diisi bila ada kontrak" },
+    { key: "kontrak_mulai", label: "kontrak_mulai", contoh: "2026-12-01", ket: "YYYY-MM-DD; wajib bila kontrak_jenis diisi" },
+    { key: "kontrak_selesai", label: "kontrak_selesai", contoh: "2027-05-31", ket: "YYYY-MM-DD; kosong = tanpa tanggal akhir" },
+    { key: "tier_fee", label: "tier_fee", contoh: "1", ket: "1/2/3; hanya untuk host freelance" },
+    { key: "tier_berlaku", label: "tier_berlaku", contoh: "2026-12-01", ket: "YYYY-MM-DD; kosong = kontrak_mulai, atau hari ini" },
   ],
   produk: [
     { key: "brand", label: "brand", required: true, contoh: "Heylocal", ket: "Nama brand (harus sudah ada di master)" },
@@ -164,6 +171,20 @@ export async function runImport(u: SessionUser, kind: ImportKind, buf: Buffer, f
       if (r.status_kerja && !["freelance", "inhouse"].includes(r.status_kerja.toLowerCase())) pesan.push(`status_kerja "${r.status_kerja}" harus freelance/inhouse`);
       if (r.jenis_kelamin && !["L", "P"].includes(r.jenis_kelamin.toUpperCase())) pesan.push("jenis_kelamin harus L/P");
       if (r.tanggal_lahir && !/^\d{4}-\d{2}-\d{2}$/.test(r.tanggal_lahir)) pesan.push("tanggal_lahir harus YYYY-MM-DD");
+      const ymd = (k: string) => r[k] && !/^\d{4}-\d{2}-\d{2}$/.test(r[k]) && pesan.push(`${k} harus YYYY-MM-DD`);
+      ymd("kontrak_mulai");
+      ymd("kontrak_selesai");
+      ymd("tier_berlaku");
+      if (r.kontrak_jenis && !["freelance", "pkwt"].includes(r.kontrak_jenis.toLowerCase())) pesan.push("kontrak_jenis harus freelance/pkwt");
+      if (r.kontrak_jenis && !r.kontrak_mulai) pesan.push("kontrak_mulai wajib bila kontrak_jenis diisi");
+      if (r.kontrak_mulai && r.kontrak_selesai && r.kontrak_selesai < r.kontrak_mulai) pesan.push("kontrak_selesai harus setelah kontrak_mulai");
+      if (r.foto_profil && !/^(https?:\/\/|\/api\/files\/)/.test(r.foto_profil)) pesan.push("foto_profil harus berupa tautan (http/https)");
+      if (r.tier_fee) {
+        const isHostFl = (r.jenis ? r.jenis.toLowerCase() === "host" : roles.includes("host_freelance")) &&
+          (r.status_kerja ? r.status_kerja.toLowerCase() === "freelance" : roles.includes("host_freelance"));
+        if (!["1", "2", "3"].includes(r.tier_fee)) pesan.push("tier_fee harus 1, 2, atau 3");
+        else if (!isHostFl) pesan.push("tier_fee hanya untuk host freelance");
+      }
       // Password dan data rekening tidak ditampilkan ulang di tabel galat.
       const tampil = { ...r, ...(r.password ? { password: "••••" } : {}), ...(r.no_rekening ? { no_rekening: "••••" } : {}), ...(r.npwp ? { npwp: "••••" } : {}) };
       if (pesan.length) errors.push({ baris: i + 2, pesan, data: tampil });
@@ -178,6 +199,9 @@ export async function runImport(u: SessionUser, kind: ImportKind, buf: Buffer, f
       const roleRows: NewRow<"user_roles">[] = [];
       const accessRows: NewRow<"user_brand_access">[] = [];
       const profileRows: NewRow<"worker_profiles">[] = [];
+      const contractRows: NewRow<"contracts">[] = [];
+      const tierRows: NewRow<"worker_tiers">[] = [];
+      const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
       for (const v of valid) {
         const r = v.r;
         const id = newUserId();
@@ -210,13 +234,23 @@ export async function runImport(u: SessionUser, kind: ImportKind, buf: Buffer, f
             nama_rekening: r.nama_rekening ?? "",
             npwp: encrypt(r.npwp ?? ""),
             kontak_darurat: r.kontak_darurat ?? "",
+            foto_profil: r.foto_profil ?? "",
           });
         }
+        if (r.kontrak_mulai) {
+          contractRows.push({
+            user_id: id, jenis: (r.kontrak_jenis || "freelance").toLowerCase(), brand_ids: [...new Set(v.brandIds)],
+            tarif_awal: null, mulai: r.kontrak_mulai, selesai: r.kontrak_selesai ?? "", file_pdf: "", ditandatangani_at: "", status: "aktif",
+          });
+        }
+        if (r.tier_fee) tierRows.push({ user_id: id, tier: r.tier_fee, berlaku_mulai: r.tier_berlaku || r.kontrak_mulai || today, catatan: "impor akun" });
       }
       await insertMany("users", userRows, actor);
       await insertMany("user_roles", roleRows, actor);
       await insertMany("user_brand_access", accessRows, actor);
       await insertMany("worker_profiles", profileRows, actor);
+      await insertMany("contracts", contractRows, actor);
+      await insertMany("worker_tiers", tierRows, actor);
       berhasil = userRows.length;
     } else berhasil = valid.length;
   } else {

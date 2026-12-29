@@ -3,8 +3,10 @@ import { revalidatePath } from "next/cache";
 import { encrypt } from "@/lib/crypto";
 import { actorOf, requireUser } from "@/lib/auth";
 import { ActionResult, numOrNull, safe, str } from "@/lib/action";
-import { saveContract, saveUser } from "@/lib/domain/master";
-import { RoleCode } from "@/lib/rbac";
+import { addTier, removeTier, saveContract, saveUser, upsertProfile } from "@/lib/domain/master";
+import { RoleCode, can, hasRole } from "@/lib/rbac";
+import { RuleError } from "@/lib/db";
+import { saveFile } from "@/lib/storage";
 
 export const saveUserAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser();
@@ -68,4 +70,34 @@ export const saveContractAction = safe(async (_p: ActionResult | null, fd: FormD
   );
   revalidatePath(`/master/users/${userId}`);
   return { ok: true, message: "Kontrak disimpan." };
+});
+
+export const addTierAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const u = await requireUser();
+  const userId = str(fd, "user_id");
+  await addTier(u, userId, { tier: str(fd, "tier"), berlaku_mulai: str(fd, "berlaku_mulai"), catatan: str(fd, "catatan") }, await actorOf(u));
+  revalidatePath(`/master/users/${userId}`);
+  return { ok: true, message: "Tier fee disimpan. Fee sesi sejak tanggal berlaku memakai tier ini." };
+});
+
+export const removeTierAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const u = await requireUser();
+  await removeTier(u, str(fd, "id"), await actorOf(u));
+  revalidatePath(`/master/users/${str(fd, "user_id")}`);
+  return { ok: true, message: "Tier dihapus dari riwayat." };
+});
+
+/** Revisi #14/#18: foto profil (proper) untuk detail host/OP. */
+export const saveFotoAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const u = await requireUser();
+  if (!can(u, "master", "K") && !hasRole(u, "hr")) throw new RuleError("Hanya Super Admin atau HR yang bisa mengganti foto profil.");
+  const userId = str(fd, "user_id");
+  const file = fd.get("foto");
+  if (!(file instanceof File) || !file.size) throw new RuleError("Pilih file foto dulu.");
+  if (!file.type.startsWith("image/")) throw new RuleError("File harus berupa gambar (JPG/PNG).");
+  if (file.size > 5 * 1024 * 1024) throw new RuleError("Ukuran foto maksimal 5 MB.");
+  const url = await saveFile(Buffer.from(await file.arrayBuffer()), `foto-profil-${userId}-${file.name}`, file.type);
+  await upsertProfile(userId, { foto_profil: url }, await actorOf(u));
+  revalidatePath(`/master/users/${userId}`);
+  return { ok: true, message: "Foto profil disimpan." };
 });

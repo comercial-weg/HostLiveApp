@@ -55,7 +55,7 @@ export function canFinance(u: SessionUser) {
 // ── Konteks ────────────────────────────────────────────────────────────────
 
 export async function loadCtx() {
-  const [L, sessions, assignments, logs, reports, rates, campaigns, settings, adjustments] = await Promise.all([
+  const [L, sessions, assignments, logs, reports, rates, campaigns, settings, adjustments, tiers] = await Promise.all([
     loadLookups(),
     all("live_sessions"),
     all("session_assignments"),
@@ -65,6 +65,7 @@ export async function loadCtx() {
     all("campaigns"),
     getSettings(),
     all("adjustments"),
+    all("worker_tiers"),
   ]);
   return {
     L,
@@ -81,6 +82,7 @@ export async function loadCtx() {
     adjustments,
     adjustment: new Map(adjustments.map((a) => [a.id, a])),
     additional: parseRange(settings.jam_additional),
+    tiers,
   };
 }
 export type Ctx = Awaited<ReturnType<typeof loadCtx>>;
@@ -102,9 +104,20 @@ export function eligibilityReasons(a: Row<"session_assignments">, ctx: Ctx): str
 
 // ── Mesin tarif ────────────────────────────────────────────────────────────
 
+/**
+ * Tier fee host freelance yang berlaku pada tanggal tertentu (revisi #19):
+ * baris worker_tiers dengan berlaku_mulai terbaru yang ≤ tanggal. "" = tanpa tier.
+ */
+export function tierAt(tiers: Row<"worker_tiers">[], userId: string, date: string): string {
+  const t = tiers
+    .filter((x) => x.user_id === userId && x.berlaku_mulai <= date && !x.deleted_at)
+    .sort((a, b) => b.berlaku_mulai.localeCompare(a.berlaku_mulai) || String(b.created_at).localeCompare(String(a.created_at)))[0];
+  return t?.tier ?? "";
+}
+
 export function pickRate(
   ctx: Pick<Ctx, "rates">,
-  q: { peran: string; status_kerja: string; brand_id: string; jenis_jam: string; date: string },
+  q: { peran: string; status_kerja: string; brand_id: string; jenis_jam: string; date: string; tier?: string },
 ): Row<"rate_cards"> | undefined {
   const cands = ctx.rates.filter(
     (r) =>
@@ -112,10 +125,12 @@ export function pickRate(
       r.status_kerja === q.status_kerja &&
       r.jenis_jam === q.jenis_jam &&
       (!r.brand_id || r.brand_id === q.brand_id) &&
+      (!r.tier || r.tier === q.tier) &&
       r.berlaku_mulai <= q.date &&
       (!r.berlaku_sampai || q.date <= r.berlaku_sampai),
   );
-  return cands.sort((a, b) => Number(!!b.brand_id) - Number(!!a.brand_id) || b.berlaku_mulai.localeCompare(a.berlaku_mulai))[0];
+  // Tarif bertier mengalahkan tarif "semua tier", lalu tarif khusus brand, lalu yang terbaru.
+  return cands.sort((a, b) => Number(!!b.tier) - Number(!!a.tier) || Number(!!b.brand_id) - Number(!!a.brand_id) || b.berlaku_mulai.localeCompare(a.berlaku_mulai))[0];
 }
 
 function inWindow(minuteOfDay: number, [a, b]: [number, number]) {
@@ -152,7 +167,8 @@ export function linesForAssignment(a: Row<"session_assignments">, ctx: Ctx): { l
   const paid = Math.min(a.durasi_bayar_menit ?? 0, seg.total);
   const addPaid = seg.total ? Math.round((paid * seg.additional) / seg.total) : 0;
   const basePaid = paid - addPaid;
-  const q = { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: s.brand_id, date: s.tanggal };
+  const tier = kind.jenis === "host" && kind.status_kerja === "freelance" ? tierAt(ctx.tiers, a.user_id, s.tanggal) : "";
+  const q = { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: s.brand_id, date: s.tanggal, tier };
   const lines: Line[] = [];
   const rate = (jenis_jam: string) => pickRate(ctx, { ...q, jenis_jam });
 
@@ -396,7 +412,8 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
         tarif = j ? Math.round(nominal / j) : 0;
       } else if (j) {
         const base = kind.status_kerja === "inhouse" ? ["reguler", "lembur_reguler"] : ["reguler"];
-        const rate = base.map((jj) => pickRate(ctx, { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: brand, jenis_jam: jj, date })).find(Boolean);
+        const tier = kind.jenis === "host" && kind.status_kerja === "freelance" ? tierAt(ctx.tiers, adj.user_id, date) : "";
+        const rate = base.map((jj) => pickRate(ctx, { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: brand, jenis_jam: jj, date, tier })).find(Boolean);
         if (!rate) {
           missing.add(`tarif reguler ${kind.jenis} ${kind.status_kerja} untuk ${adj.nomor}`);
           continue;

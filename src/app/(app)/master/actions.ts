@@ -15,6 +15,7 @@ export const bootstrapAction = safe(async () => {
     r.created.length ? `Tab baru: ${r.created.join(", ")}` : "Semua tab sudah ada.",
     r.updated.length ? `Header diperbarui: ${r.updated.join(", ")}` : "",
     r.rolesAdded ? `${r.rolesAdded} peran ditambahkan.` : "",
+    r.brandsMigrated ? `${r.brandsMigrated} brand dipindahkan ke kategori Womenswear/Menswear (mode alkes dihapus).` : "",
   ].filter(Boolean);
   return { ok: true, message: parts.join("\n") };
 });

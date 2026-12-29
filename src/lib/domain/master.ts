@@ -51,20 +51,29 @@ export const JENIS_JAM: [string, string][] = [
   ["transport", "Transport"],
 ];
 
+/** Revisi #16: kategori brand hanya dua. */
+export const KATEGORI_BRAND: [string, string][] = [["womenswear", "Womenswear"], ["menswear", "Menswear"]];
+/** Pemetaan kategori lama → baru (migrasi data). Yang bukan menswear masuk womenswear. */
+export function kategoriBaru(k: string | null | undefined) {
+  return String(k ?? "").trim().toLowerCase() === "menswear" ? "menswear" : "womenswear";
+}
+
+/** Revisi #19: tier fee host freelance. Nilai per jam diatur di Rate card (kolom Tier). */
+export const TIER_OPTS: [string, string][] = [["1", "Tier 1"], ["2", "Tier 2"], ["3", "Tier 3"]];
+
 export const MASTERS: MasterConfig[] = [
   {
     slug: "brands",
     table: "brands",
     title: "Brand",
-    desc: "Nama, kategori, mode kepatuhan, dan logo brand.",
+    desc: "Nama, kategori (Womenswear/Menswear), dan logo brand.",
     fields: [
       { key: "nama", label: "Nama brand", type: "text", required: true },
-      { key: "kategori", label: "Kategori", type: "select", options: [["fashion muslim", "Fashion muslim"], ["menswear", "Menswear"], ["mom & baby", "Mom & baby"], ["lainnya", "Lainnya"]] },
-      { key: "mode_kepatuhan", label: "Mode kepatuhan", type: "select", options: [["umum", "Umum"], ["alkes", "Alat kesehatan (alkes)"]], default: "umum" },
+      { key: "kategori", label: "Kategori", type: "select", options: KATEGORI_BRAND, required: true },
       { key: "logo_url", label: "URL logo", type: "text" },
       { key: "aktif", label: "Aktif", type: "bool", default: true },
     ],
-    list: ["nama", "kategori", "mode_kepatuhan", "aktif"],
+    list: ["nama", "kategori", "aktif"],
     refs: [["live_sessions", "brand_id"], ["products", "brand_id"], ["slot_templates", "brand_id"], ["rate_cards", "brand_id"], ["user_brand_access", "brand_id"], ["schedule_weeks", "brand_id"]],
   },
   {
@@ -145,18 +154,19 @@ export const MASTERS: MasterConfig[] = [
     slug: "rate-cards",
     table: "rate_cards",
     title: "Rate card",
-    desc: "Tarif per peran, status kerja, brand, jenis jam, dan tanggal berlaku. Rentang berlaku tidak boleh beririsan.",
+    desc: "Tarif per peran, status kerja, brand, jenis jam, tier, dan tanggal berlaku. Rentang berlaku tidak boleh beririsan. Tier hanya untuk host freelance: tarif bertier dipakai bila akun punya tier yang berlaku pada tanggal sesi; tanpa tier dipakai tarif \"Semua tier\".",
     fields: [
       { key: "peran", label: "Peran", type: "select", options: [["host", "Host"], ["op", "OP"]], required: true },
       { key: "status_kerja", label: "Status kerja", type: "select", options: [["freelance", "Freelance"], ["inhouse", "In-house"]], required: true },
       { key: "brand_id", label: "Brand", type: "select", options: "brands", emptyLabel: "Semua brand" },
       { key: "jenis_jam", label: "Jenis jam", type: "select", options: JENIS_JAM, required: true },
+      { key: "tier", label: "Tier", type: "select", options: TIER_OPTS, emptyLabel: "Semua tier", hint: "Hanya untuk host freelance" },
       { key: "satuan", label: "Satuan", type: "select", options: [["jam", "per jam"], ["hari", "per hari"]], default: "jam" },
       { key: "nilai", label: "Nilai (Rp)", type: "number", required: true },
       { key: "berlaku_mulai", label: "Berlaku mulai", type: "date", required: true },
       { key: "berlaku_sampai", label: "Berlaku sampai", type: "date", hint: "Kosongkan jika masih berlaku" },
     ],
-    list: ["peran", "status_kerja", "brand_id", "jenis_jam", "satuan", "nilai", "berlaku_mulai", "berlaku_sampai"],
+    list: ["peran", "status_kerja", "brand_id", "jenis_jam", "tier", "satuan", "nilai", "berlaku_mulai", "berlaku_sampai"],
     refs: [["payment_items", "rate_id"]],
   },
   {
@@ -302,6 +312,8 @@ async function validate(cfg: MasterConfig, data: Record<string, unknown>, id: st
   switch (cfg.table) {
     case "brands":
       dup("nama", "Brand");
+      if (!KATEGORI_BRAND.some(([k]) => k === data.kategori)) throw new RuleError("Kategori harus Womenswear atau Menswear.");
+      data.mode_kepatuhan = "";
       break;
     case "platforms":
       dup("nama", "Platform");
@@ -336,12 +348,15 @@ async function validate(cfg: MasterConfig, data: Record<string, unknown>, id: st
       if (Number(data.nilai) < 0) throw new RuleError("Nilai tarif tidak boleh negatif.");
       const a1 = String(data.berlaku_mulai), a2 = dateMax(String(data.berlaku_sampai ?? ""));
       if (a2 < a1) throw new RuleError("Tanggal berlaku sampai harus setelah tanggal mulai.");
+      data.tier = String(data.tier ?? "");
+      if (data.tier && !(data.peran === "host" && data.status_kerja === "freelance")) throw new RuleError("Tier hanya untuk tarif host freelance.");
       const clash = others.find(
         (o) =>
           o.peran === data.peran &&
           o.status_kerja === data.status_kerja &&
           String(o.brand_id ?? "") === String(data.brand_id ?? "") &&
           o.jenis_jam === data.jenis_jam &&
+          String(o.tier ?? "") === data.tier &&
           String(o.berlaku_mulai) <= a2 &&
           a1 <= dateMax(String(o.berlaku_sampai ?? "")),
       );
@@ -513,6 +528,23 @@ export async function saveUser(u: SessionUser, id: string | null, input: UserInp
   await syncAccess(user.id, input.roles, input.brands, input.jadwalBrands, actor);
   if (input.profile) await upsertProfile(user.id, input.profile, actor);
   return user;
+}
+
+/** Revisi #19: tambah tier fee host freelance dengan tanggal berlaku (riwayat tidak ditimpa). */
+export async function addTier(u: SessionUser, userId: string, data: { tier: string; berlaku_mulai: string; catatan: string }, actor: Actor) {
+  if (!can(u, "master", "K") && !hasRole(u, "hr")) throw new RuleError("Hanya Super Admin atau HR yang bisa mengatur tier fee.");
+  if (!TIER_OPTS.some(([k]) => k === data.tier)) throw new RuleError("Pilih Tier 1, 2, atau 3.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.berlaku_mulai)) throw new RuleError("Tanggal berlaku wajib diisi.");
+  const p = (await all("worker_profiles", { fresh: true })).find((x) => x.user_id === userId);
+  if (!p || p.jenis !== "host" || p.status_kerja !== "freelance") throw new RuleError("Tier fee hanya untuk host freelance.");
+  const same = (await all("worker_tiers", { fresh: true })).find((t) => t.user_id === userId && t.berlaku_mulai === data.berlaku_mulai);
+  if (same) return update("worker_tiers", same.id, { tier: data.tier, catatan: data.catatan }, actor);
+  return insert("worker_tiers", { user_id: userId, ...data }, actor);
+}
+
+export async function removeTier(u: SessionUser, id: string, actor: Actor) {
+  if (!can(u, "master", "K") && !hasRole(u, "hr")) throw new RuleError("Hanya Super Admin atau HR yang bisa mengatur tier fee.");
+  return softDelete("worker_tiers", id, actor);
 }
 
 export async function saveContract(u: SessionUser, userId: string, id: string | null, data: Partial<Row<"contracts">>, actor: Actor) {

@@ -27,6 +27,12 @@ Web app (PWA, nyaman di HP) untuk mengelola host dan OP live: jadwal, absensi fo
 - Sesi multi-host: porsi jam per host diisi di detail slot (mis. Cella 2 jam + April 1 jam) dan tampil di tabel. Porsi ini catatan jadwal; perhitungan fee tetap dari absensi.
 - Kolom baru (ditambah di akhir tab): `slot_templates.skema`, `slot_templates.hari_event`, `session_assignments.porsi_jam`. Jalankan setup lagi, atau biarkan driver melebarkan tab otomatis.
 
+### Master data & tier fee (revisi poin 16–19)
+- Kategori brand hanya **Womenswear** dan **Menswear**; mode kepatuhan alkes dihapus. Data lama dipindahkan otomatis saat *Data Master → Perbarui struktur* (atau `/setup`): kategori selain menswear → womenswear (Boonaboo), mode kepatuhan dikosongkan.
+- **Tier fee host freelance**: riwayat tier per akun di halaman akun (*Data Master → Akun*), dengan tanggal berlaku. Nilai per jam tiap tier ada di *Rate card* (kolom *Tier*; bawaan Tier 1 Rp75.000, Tier 2 Rp60.000, Tier 3 Rp50.000 lewat *Muat data awal*). Fee sesi memakai tier yang berlaku pada tanggal sesi; akun tanpa tier memakai tarif "Semua tier".
+- Halaman akun punya unggah **foto profil**. Template impor akun bertambah kolom `foto_profil` (tautan), `kontrak_jenis`, `kontrak_mulai`, `kontrak_selesai`, `tier_fee`, `tier_berlaku`.
+- Kolom/tab baru: `rate_cards.tier` (di akhir tab) dan tab `worker_tiers`.
+
 M1 Rekrutmen, M2 Onboarding, dan M7 Knowledge base (fase 2–3) sudah punya tabel di skema, tetapi belum punya layar.
 
 ## Menjalankan lokal (tanpa Google)

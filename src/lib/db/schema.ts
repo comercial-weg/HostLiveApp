@@ -176,7 +176,11 @@ export const TABLES = {
   rate_cards: {
     peran: "s", status_kerja: "s", brand_id: "s", jenis_jam: "s", satuan: "s",
     nilai: "n", berlaku_mulai: "s", berlaku_sampai: "s",
+    // Revisi #19: "" = semua tier; "1"/"2"/"3" = tier fee host freelance.
+    tier: "s",
   },
+  // Revisi #19: riwayat tier fee host freelance per akun (yang berlaku = berlaku_mulai terbaru ≤ tanggal sesi).
+  worker_tiers: { user_id: "s", tier: "s", berlaku_mulai: "s", catatan: "s" },
   payment_periods: {
     jenis: "s", tgl_mulai: "s", tgl_selesai: "s", cutoff_at: "t", status: "s",
   },

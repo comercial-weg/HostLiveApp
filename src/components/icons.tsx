@@ -62,11 +62,14 @@ export function PlatformChip({ nama }: { nama: string }) {
 }
 
 /** Avatar inisial: identitas orang. */
-export function Avatar({ nama, size = "sm", seed }: { nama: string; size?: "sm" | "md"; seed?: string }) {
+export function Avatar({ nama, size = "sm", seed, foto }: { nama: string; size?: "sm" | "md" | "lg"; seed?: string; foto?: string }) {
+  const dimFoto = size === "lg" ? "h-20 w-20" : size === "md" ? "h-8 w-8" : "h-5 w-5";
+  // eslint-disable-next-line @next/next/no-img-element
+  if (foto) return <img src={foto} alt="" className={"shrink-0 rounded-full object-cover " + dimFoto} />;
   const ini = nama.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
   let h = 0;
   for (const c of seed ?? nama) h = (h * 31 + c.charCodeAt(0)) % 360;
-  const dim = size === "md" ? "h-8 w-8 text-xs" : "h-5 w-5 text-[9px]";
+  const dim = size === "lg" ? "h-20 w-20 text-2xl" : size === "md" ? "h-8 w-8 text-xs" : "h-5 w-5 text-[9px]";
   return (
     <span className={"inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white " + dim} style={{ backgroundColor: `hsl(${h} 55% 45%)` }} aria-hidden>
       {ini}
