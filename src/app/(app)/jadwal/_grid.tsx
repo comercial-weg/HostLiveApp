@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Grid, GridSlot } from "@/lib/domain/schedule-grid";
 import { SLOT_KELAS } from "@/lib/domain/slot";
+import { DropSlot } from "./_calendar";
 import { ChipOrang, Ikon, LiveBadge, platformAksen } from "@/components/icons";
 import { cx } from "@/components/ui";
 
@@ -14,7 +15,7 @@ import { cx } from "@/components/ui";
  * ditandai "Saya", pasangan tugasnya tetap bernama, sel orang lain disamarkan
  * "Terisi", dan sel tidak bisa diklik ke halaman Koordinator.
  */
-export function JadwalGrid({ grid, peran, cari, meId }: { grid: Grid; peran: "" | "host" | "op"; cari: string; meId?: string }) {
+export function JadwalGrid({ grid, peran, cari, meId, editable }: { grid: Grid; peran: "" | "host" | "op"; cari: string; meId?: string; editable?: boolean }) {
   const { days, blocks } = grid;
   const colBg = (i: number) => (days[i].today ? "bg-soft" : days[i].weekend ? "bg-slate-50" : "");
   const showHost = peran !== "op";
@@ -99,7 +100,20 @@ export function JadwalGrid({ grid, peran, cari, meId }: { grid: Grid; peran: "" 
                             <div className="h-full min-h-7 rounded bg-[repeating-linear-gradient(135deg,transparent,transparent_4px,rgb(226_232_240)_4px,rgb(226_232_240)_5px)]" title="Tidak ada sesi di jam ini pada tanggal ini" />
                           ) : (
                             <div className="space-y-1">
-                              {cell.map((x) => (meId ? <SelPersonal key={x.session.id} x={x} sub={sub} meId={meId} /> : <Sel key={x.session.id} x={x} sub={sub} cari={cari} />))}
+                              {cell.map((x) => {
+                                if (meId) return <SelPersonal key={x.session.id} x={x} sub={sub} meId={meId} />;
+                                const sel = <Sel key={x.session.id} x={x} sub={sub} cari={cari} />;
+                                const butuh = sub === "host" && x.hosts.length < x.butuhHost && x.session.status !== "batal";
+                                if (!editable || !butuh) return sel;
+                                return (
+                                  <DropSlot key={x.session.id} sessionId={x.session.id}>
+                                    <label className="no-print mb-0.5 flex items-center gap-1 text-[10px] text-slate-500 max-md:hidden">
+                                      <input type="checkbox" form="bulk-assign" name="session_ids" value={x.session.id} className="h-3.5 w-3.5 accent-link" /> pilih
+                                    </label>
+                                    {sel}
+                                  </DropSlot>
+                                );
+                              })}
                             </div>
                           )}
                         </td>

@@ -8,6 +8,8 @@ import { KEPUTUSAN_SLOT, findWeek, isActiveAssignment, sessionRowsForDate, weekI
 import { buildGrid } from "@/lib/domain/schedule-grid";
 import { SKEMA } from "@/lib/domain/skema";
 import { GridLegend, JadwalGrid } from "./_grid";
+import { HostPanel, type PanelHost } from "./_calendar";
+import { getSettings } from "@/lib/settings";
 import { PrintButton } from "./_print";
 import { addDays, fmtDate, fmtDateTime, fmtRange, mondayOf, namaHari, todayWib, wibParts } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, StatusBadge, btn, input, cx } from "@/components/ui";
@@ -112,6 +114,29 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
   const openViol = new Set(issues.pelanggaranTerbuka.map((v) => v.assignment_id));
   const totalJam = sessions.filter((s) => s.status !== "batal").reduce((t, s) => t + sessionMinutes(s) / 60, 0);
   const editable = canManage && week.status !== "menunggu_approval";
+  // Panel host (Brief UI/UX F6): jam terpakai minggu ini, batas, dan status kosong/sibuk/izin.
+  let panelHosts: PanelHost[] = [];
+  if (editable) {
+    const [settings, leaves] = await Promise.all([getSettings(), all("leave_requests")]);
+    const sMapAll = new Map(sessionsAll.map((s) => [s.id, s]));
+    const weekEnd = addDays(monday, 6);
+    panelHosts = L.users
+      .filter((x) => x.status === "aktif" && L.rolesOf(x.id).some((r) => r.startsWith("host_")) && L.schedulableBrandsOf(x.id).includes(brandId))
+      .map((x) => {
+        const p = L.profile.get(x.id);
+        const sk = p?.status_kerja === "inhouse" ? "inhouse" : "freelance";
+        const jam = assignments
+          .filter((a) => a.user_id === x.id && isActiveAssignment(a))
+          .map((a) => sMapAll.get(a.session_id))
+          .filter((ss) => ss && ss.status !== "batal" && ss.tanggal >= monday && ss.tanggal <= weekEnd)
+          .reduce((t, ss) => t + sessionMinutes(ss!) / 60, 0);
+        const batas = p?.batas_jam_mingguan || Number(sk === "inhouse" ? settings.batas_jam_inhouse_mingguan : settings.batas_jam_freelance_mingguan);
+        const lv = leaves.find((l) => l.user_id === x.id && l.status === "disetujui" && !l.assignment_id && l.tgl_mulai <= weekEnd && (l.tgl_selesai || l.tgl_mulai) >= monday);
+        const ket: PanelHost["ket"] = lv ? "izin" : jam >= batas ? "sibuk" : "kosong";
+        return { id: x.id, nama: L.userName(x.id), status_kerja: sk, jam, batas, ket, izinText: lv ? `Izin ${fmtDate(lv.tgl_mulai)}–${fmtDate(lv.tgl_selesai || lv.tgl_mulai)}` : undefined };
+      })
+      .sort((a, b) => ["kosong", "sibuk", "izin"].indexOf(a.ket) - ["kosong", "sibuk", "izin"].indexOf(b.ket) || a.jam - b.jam);
+  }
   const grid = buildGrid({ L, monday, today: todayWib(), sessions, allSessions: sessionsAll, assignments, campaigns, cari, publishedAt: week.status === "terbit" ? week.published_at : "" });
   const kosongList = grid.slots.filter((x) => perluKeputusan(x.kelas));
   const nowIso = new Date().toISOString();
@@ -255,7 +280,10 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
           </details>
         )}
 
-        <JadwalGrid grid={grid} peran={peran} cari={cari} />
+        <div className={cx(editable && panelHosts.length > 0 && "lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:items-start lg:gap-3")}>
+          {editable && panelHosts.length > 0 && <div className="mb-3 hidden md:block lg:sticky lg:top-4 lg:mb-0"><HostPanel hosts={panelHosts} /></div>}
+          <JadwalGrid grid={grid} peran={peran} cari={cari} editable={editable} />
+        </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <GridLegend />
           <span className="text-[11px] text-slate-400">Klik sel untuk detail slot, menugaskan, atau mengganti host/OP. Geser ke samping di layar kecil.</span>

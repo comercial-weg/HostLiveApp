@@ -50,6 +50,13 @@ Web app (PWA, nyaman di HP) untuk mengelola host dan OP live: jadwal, absensi fo
 - **Detail orang (poin 14)** `/orang/[id]`: foto, nama, peran, status kerja, brand, status akun, masa kontrak (penanda ≤ 30 hari), tier untuk pengelola. Rekening, kontak darurat, dan tanggal lahir hanya Super Admin/HR. Host/OP hanya bisa membuka rekan yang bertugas bersamanya. Nama di detail slot jadwal, Hari Saya, dan Jadwal Saya bisa diklik.
 - **Lembur & transport Payday (poin 15)** `/pengajuan/payday`: Host in-house dan OP memilih sesi Payday/Twindate atau midnight sale yang sudah dijalani (45 hari terakhir). Disimpan sebagai catatan manual jenis `lembur_payday` / `transport_payday`, jadi alur setuju/tolak, log audit, dan masuk hitungan fee mengikuti catatan manual. Lembur = jam di luar jadwal (jam additional dalam jadwal sudah otomatis), wajib bukti, dihargai tarif lembur additional → lembur reguler → reguler. Transport tidak bisa diajukan bila tanggalnya sudah dapat transport otomatis kampanye, dan tetap maksimal satu per orang per hari.
 
+### Alat Koordinator (Brief UI/UX F6–F9, revisi poin 20)
+- **Kalender jadwal** (`/jadwal`, laptop/tablet): panel host di kiri dengan jam terpakai/batas minggu ini dan status kosong/sibuk/izin (bertulisan, bukan hanya warna). Tarik nama ke slot yang masih butuh host, atau centang beberapa slot lalu tugaskan satu host sekaligus; setiap slot dicek aturan seperti biasa dan yang bentrok ditolak dengan alasan. Di HP tetap: ketuk slot lalu pilih host.
+- **Edit jadwal setelah terbit (poin 20)** di detail slot: ubah jam mulai–selesai dan ganti Host/OP, wajib alasan. Bentrok ditolak; jeda/batas jam dan dampak fee/lembur (durasi, jam additional in-house) ditampilkan dan harus dikonfirmasi sebelum disimpan. Tercatat di log audit (`ubah jam: …`, `diganti: …`) dan diberitahukan ke orang lama, orang baru, dan pasangan. Orang yang sudah absen tidak bisa diganti. Performa dan leaderboard mengikuti penugasan hasil edit.
+- **Pusat approval** (`/approval`): kartu jadwal, izin/libur, tukar shift, catatan manual (termasuk klaim Payday), dan pembayaran; Setujui/Tolak di kartu memakai fungsi domain yang sama (status, notifikasi, audit). Tolak wajib alasan, dan alasannya dikirim ke pengaju. Pembayaran selalu membuka rincian dokumen dulu.
+- **Verifikasi absensi**: setujui massal melewati baris bermasalah (terlambat, luar lokasi, pulang awal, tutup otomatis, manual yang belum disetujui, atau HP berbeda); baris itu disetujui satu per satu.
+- **Notifikasi** permintaan izin dan tukar shift untuk penyetuju membuka Pusat approval langsung.
+
 M1 Rekrutmen, M2 Onboarding, dan M7 Knowledge base (fase 2–3) sudah punya tabel di skema, tetapi belum punya layar.
 
 ## Menjalankan lokal (tanpa Google)
