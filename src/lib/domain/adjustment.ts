@@ -35,7 +35,7 @@ export const JENIS_ADJ = {
   ubah_rekening: { label: "Perubahan rekening", uang: false, jam: false, rupiah: false },
   // Revisi poin 15: diajukan Host in-house/OP sendiri dari sesi Payday/midnight sale.
   lembur_payday: { label: "Lembur Payday / midnight sale", uang: true, jam: true, rupiah: false },
-  transport_payday: { label: "Transport Payday / midnight sale", uang: true, jam: false, rupiah: true },
+  transport_payday: { label: "Transport & makan Payday/Twindate", uang: true, jam: false, rupiah: true },
 } as const;
 
 /** Jenis yang diajukan lewat form Payday, bukan form catatan manual umum. */
@@ -55,6 +55,8 @@ export type AdjData = {
   tanggal?: string;
   perubahan?: Record<string, number>;
   rekening?: { bank: string; no_rekening: string; nama_rekening: string };
+  transport?: number;
+  makan?: number;
 };
 
 const DATA_RE = /\n?\[\[DATA:(\{[\s\S]*\})\]\]\s*$/;

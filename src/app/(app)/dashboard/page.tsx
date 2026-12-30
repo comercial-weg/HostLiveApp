@@ -296,7 +296,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
           <Stat icon={<Ikon.jam className="h-3.5 w-3.5 text-link" aria-hidden />} label="Tepat waktu" value={pct(ops.tepat_waktu, 0)} href={drill()} />
           <Stat icon={<Ikon.approval className="h-3.5 w-3.5 text-link" aria-hidden />} label="Laporan lengkap (terverifikasi)" value={pct(ops.laporan_lengkap, 0)} sub={`${ops.laporan_terverifikasi} dari ${ops.sesi_selesai} sesi selesai`} href={drill({ status: "tanpa_laporan" })} />
           <Stat icon={<Ikon.dokumen className="h-3.5 w-3.5 text-link" aria-hidden />} label="Izin / sakit / libur disetujui" value={num(ops.izin)} />
-          <Stat icon={<Ikon.ok className="h-3.5 w-3.5 text-link" aria-hidden />} label="Checklist lengkap" value={pct(cl.persen_lengkap, 0)} sub={`${cl.diisi} diisi dari ${cl.sesi} sesi`} href={drill({ status: "checklist" })} />
+          <Stat icon={<Ikon.ok className="h-3.5 w-3.5 text-link" aria-hidden />} label="Serah terima lengkap" value={pct(cl.persen_lengkap, 0)} sub={`${cl.diisi} diisi dari ${cl.sesi} sesi`} href={drill({ status: "checklist" })} />
         </div>
       <div className="grid gap-4">
         <Card title="Kendala checklist tersering">

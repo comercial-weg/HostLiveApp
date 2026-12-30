@@ -46,8 +46,6 @@ export function NextSessionCard({ m, L, bukaMenit, toleransi, now = new Date() }
     main = act.enabled && m.canIn
       ? <CheckButton assignmentId={m.a.id} jenis="masuk" info={m.info} label={act.label} className={btn.big} />
       : <button type="button" disabled className={btn.big}>{act.label}</button>;
-  } else if (act?.kind === "checklist") {
-    main = <Link prefetch={false} href={`/sesi/${m.s.id}/checklist`} className={btn.big}><ClipboardCheck className="h-5 w-5" aria-hidden /> {act.label}</Link>;
   } else if (act?.kind === "laporan") {
     main = <Link prefetch={false} href={`/sesi/${m.s.id}/laporan`} className={btn.big}><ClipboardList className="h-5 w-5" aria-hidden /> {act.label}</Link>;
   } else if (m.canOut) {
@@ -82,7 +80,7 @@ export function NextSessionCard({ m, L, bukaMenit, toleransi, now = new Date() }
       </div>
       {main && <div className="mt-4">{main}</div>}
       <div className="mt-2 grid grid-cols-2 gap-2">
-        <Link prefetch={false} href={`/sesi/${m.s.id}/checklist`} className={btn.secondary}><ClipboardCheck className="h-4 w-4" aria-hidden /> Checklist</Link>
+        <Link prefetch={false} href={`/sesi/${m.s.id}/checklist`} className={btn.secondary}><ClipboardCheck className="h-4 w-4" aria-hidden /> Serah terima</Link>
         <Link prefetch={false} href={`/sesi/${m.s.id}/laporan`} className={btn.secondary}><ClipboardList className="h-4 w-4" aria-hidden /> Laporan</Link>
       </div>
     </section>

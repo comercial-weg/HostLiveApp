@@ -122,7 +122,9 @@ export function primaryAction(phase: SessionPhase, peran: "host" | "op", opts: {
     case "terjadwal": {
       const buka = new Date(new Date(opts.mulai_at).getTime() - (opts.bukaMenit ?? 30) * 60_000);
       const jam = buka.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).replace(":", ".");
-      return peran === "op" ? { label: "Isi checklist", kind: "checklist" as const, enabled: true } : { label: `Dibuka ${jam}`, kind: "masuk" as const, enabled: false };
+      // Spesifikasi C1: tidak ada lagi checklist kesiapan sebelum live, untuk host maupun OP.
+      void peran;
+      return { label: `Dibuka ${jam}`, kind: "masuk" as const, enabled: false };
     }
     case "absen_dibuka":
     case "belum_hadir":

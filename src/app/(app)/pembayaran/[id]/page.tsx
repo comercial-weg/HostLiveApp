@@ -54,11 +54,11 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
   return (
     <div className="space-y-5">
       <PageHeader
-        title={`${p.jenis === "bulanan_lembur" ? "Lembur in-house" : "Fee freelance"} · ${fmtDate(p.tgl_mulai)} – ${fmtDate(p.tgl_selesai)}`}
+        title={`${p.jenis === "bulanan_lembur" ? "Karyawan: transport & penyesuaian" : "Fee freelance"} · ${fmtDate(p.tgl_mulai)} – ${fmtDate(p.tgl_selesai)}`}
         desc={<span className="inline-flex items-center gap-2">Status <StatusBadge status={p.status} /> · cutoff {fmtDateTime(p.cutoff_at)}</span>}
         actions={
           <>
-            {p.jenis === "bulanan_lembur" && <a className={btn.secondary} href={`/api/payment/lembur/${p.id}`} target="_blank">PDF Rekap lembur HR</a>}
+            {p.jenis === "bulanan_lembur" && items.some((i) => i.jenis_jam.startsWith("lembur")) && <a className={btn.secondary} href={`/api/payment/lembur/${p.id}`} target="_blank">PDF Rekap lembur HR (periode lama)</a>}
             {items.some((i) => i.jenis_jam === "transport") && !docLimited && <a className={btn.secondary} href={`/api/payment/transport/${p.id}`} target="_blank">PDF Form transport</a>}
           </>
         }

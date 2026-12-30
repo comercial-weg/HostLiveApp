@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { loadLookups } from "@/lib/domain/common";
+import { tierAt } from "@/lib/domain/payment";
 import { all } from "@/lib/db";
 import { ROLE_NAMES, RoleCode, can } from "@/lib/rbac";
 import { todayWib } from "@/lib/time";
@@ -13,7 +14,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const u = await requireUser("master");
   const sp = await searchParams;
   const L = await loadLookups();
-  const contracts = await all("contracts");
+  const [contracts, tiers] = await Promise.all([all("contracts"), all("worker_tiers")]);
   const today = todayWib();
   const q = (sp.q ?? "").toLowerCase();
   const users = L.users
@@ -75,7 +76,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </div>
                 </Td>
                 <Td className="text-xs">{access.map((a) => `${L.brandName(a.brand_id)}${a.boleh_dijadwalkan ? " ✓" : ""}`).join(", ") || "-"}</Td>
-                <Td className="text-xs">{p ? `${p.jenis} · ${p.status_kerja}${p.jenis_kelamin ? " · " + p.jenis_kelamin : ""}` : "-"}</Td>
+                <Td className="text-xs">
+                  {p ? `${p.jenis} · ${p.status_kerja}${p.jenis_kelamin ? " · " + p.jenis_kelamin : ""}` : "-"}
+                  {p?.jenis === "host" && p.status_kerja === "freelance" && (
+                    <div className="mt-0.5">{tierAt(tiers, x.id, today) ? <Badge tone="violet">Tier {tierAt(tiers, x.id, today)}</Badge> : <Badge tone="amber">belum ada tier</Badge>}</div>
+                  )}
+                </Td>
                 <Td className="text-xs">{c ? <span className={expired ? "text-rose-600" : ""}>{c.jenis} s.d. {c.selesai || "—"}{expired ? " (habis)" : ""}</span> : "-"}</Td>
                 <Td><StatusBadge status={x.status} /></Td>
                 <Td className="text-xs">{x.last_login ? new Date(x.last_login).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) : "-"}</Td>

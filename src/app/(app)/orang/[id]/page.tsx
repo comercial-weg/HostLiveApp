@@ -49,7 +49,9 @@ export default async function OrangPage({ params }: { params: Promise<{ id: stri
   const p = profiles.find((x) => x.user_id === id);
   const roles = L.rolesOf(id).map((r) => ROLE_NAMES[r as keyof typeof ROLE_NAMES] ?? r);
   const contract = contracts.filter((c) => c.user_id === id && !c.deleted_at).sort((a, b) => (b.mulai || "").localeCompare(a.mulai || ""))[0];
-  const showContract = (self || manager) && contract && p?.status_kerja !== "freelance";
+  // Spesifikasi P2: tanggal kontrak hanya untuk orang itu sendiri, Koordinator, dan Admin/HR.
+  // Dibatasi di server: data kontrak tidak dirender (tidak terkirim) untuk peran lain.
+  const showContract = (self || hasRole(u, "super_admin", "manager", "koordinator", "hr")) && contract && p?.status_kerja !== "freelance";
   const sisaHari = contract?.selesai ? Math.round((new Date(contract.selesai + "T00:00:00Z").getTime() - new Date(today + "T00:00:00Z").getTime()) / 86_400_000) : null;
   const tier = p?.jenis === "host" && p?.status_kerja === "freelance" ? tierAt(tiers, id, today) : "";
   const [statusLabel, statusTone] = STATUS_AKUN[person.status] ?? [person.status, "gray"];

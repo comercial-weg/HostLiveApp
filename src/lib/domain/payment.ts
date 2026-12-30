@@ -35,7 +35,7 @@ export const JENIS_JAM_LABEL: Record<string, string> = {
 
 export const REQ_JENIS_LABEL: Record<string, string> = {
   fee_freelance: "Fee freelance",
-  lembur: "Lembur in-house",
+  lembur: "Karyawan (transport & penyesuaian)",
   transport: "Transport kampanye",
   petty_cash: "Petty cash",
 };
@@ -164,7 +164,10 @@ export function linesForAssignment(a: Row<"session_assignments">, ctx: Ctx): { l
   const s = ctx.session.get(a.session_id)!;
   const kind = workerKind(a.user_id, ctx.L, a.peran);
   const seg = splitSchedule(s, ctx.additional);
-  const paid = Math.min(a.durasi_bayar_menit ?? 0, seg.total);
+  // Spesifikasi T7: freelance dibayar sesuai jadwal walaupun live lebih singkat (kelayakan
+  // hadir + absen valid + laporan diverifikasi tetap dicek di eligibilityReasons).
+  // T9: live lebih lama dari jadwal tidak menambah bayaran sebelum jadwalnya ditambah Koordinator.
+  const paid = kind.status_kerja === "freelance" ? seg.total : Math.min(a.durasi_bayar_menit ?? 0, seg.total);
   const addPaid = seg.total ? Math.round((paid * seg.additional) / seg.total) : 0;
   const basePaid = paid - addPaid;
   const tier = kind.jenis === "host" && kind.status_kerja === "freelance" ? tierAt(ctx.tiers, a.user_id, s.tanggal) : "";
@@ -173,10 +176,8 @@ export function linesForAssignment(a: Row<"session_assignments">, ctx: Ctx): { l
   const rate = (jenis_jam: string) => pickRate(ctx, { ...q, jenis_jam });
 
   if (kind.status_kerja === "inhouse") {
-    if (addPaid > 0) {
-      const r = rate("lembur_additional");
-      lines.push({ jenis_jam: "lembur_additional", menit: addPaid, rate: r, missing: r ? undefined : "tarif lembur additional in-house" });
-    }
+    // Spesifikasi B2: lembur karyawan diajukan dan dibayar lewat Talenta, bukan Host Live.
+    // Estimasinya (untuk ROAS dan pengingat) ada di domain/lembur.ts.
     return { lines, regularMinutes: basePaid, brand_id: s.brand_id, date: s.tanggal, kind };
   }
 
@@ -197,6 +198,24 @@ export function linesForAssignment(a: Row<"session_assignments">, ctx: Ctx): { l
 }
 
 const jam = (menit: number) => Math.round((menit / 60) * 100) / 100;
+
+/** Spesifikasi T8: live freelance lebih singkat > 10 menit dari jadwal → catatan khusus Koordinator. */
+export const BATAS_SINGKAT_MENIT = 10;
+export function selisihSingkat(a: Row<"session_assignments">, ctx: Pick<Ctx, "session">): number {
+  const s = ctx.session.get(a.session_id);
+  if (!s) return 0;
+  const jadwal = Math.round((new Date(s.selesai_at).getTime() - new Date(s.mulai_at).getTime()) / 60_000);
+  return Math.max(0, jadwal - (a.durasi_bayar_menit ?? 0));
+}
+export function catatanSingkat(a: Row<"session_assignments">, ctx: Ctx): string {
+  const kurang = selisihSingkat(a, ctx);
+  if (kurang <= BATAS_SINGKAT_MENIT) return "";
+  const alasan = ctx.logs
+    .filter((l) => l.assignment_id === a.id && l.aktif && l.alasan_manual)
+    .map((l) => l.alasan_manual)
+    .join("; ");
+  return `⚠ Live ${kurang} menit lebih singkat dari jadwal; tetap dibayar sesuai jadwal.${alasan ? ` Alasan: ${alasan}` : " Alasan dari host belum ada."}`;
+}
 
 // ── Meta item ──────────────────────────────────────────────────────────────
 
@@ -326,7 +345,7 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
         newItems.push({
           period_id: p.id, user_id: a.user_id, assignment_id: a.id, rate_id: ln.rate.id, jenis_jam: ln.jenis_jam,
           jam_atau_hari: j, tarif: ln.rate.nilai ?? 0, nominal: Math.round(j * (ln.rate.nilai ?? 0)),
-          keterangan: "", status_konfirmasi_host: freelanceConfirm, batal: false, request_id: "", adjustment_id: "",
+          keterangan: ln === lines[0] ? catatanSingkat(a, ctx) : "", status_konfirmasi_host: freelanceConfirm, batal: false, request_id: "", adjustment_id: "",
           brand_id, tanggal: date,
         });
       }
@@ -339,32 +358,12 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
       }
     }
 
-    // 4. Lembur reguler in-house: jam di atas batas per minggu.
-    const limit = Number(ctx.settings.batas_jam_inhouse_mingguan) * 60;
-    for (const [wk, w] of weekly) {
-      const over = w.menit - limit;
-      if (over <= 0) continue;
-      const [userId, monday] = wk.split("|");
-      const key = `lembur_reguler|${userId}|${monday}`;
-      if (taken.has(key)) continue;
-      const brand = [...w.brands.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-      const rate = pickRate(ctx, { peran: w.kind.jenis, status_kerja: "inhouse", brand_id: brand, jenis_jam: "lembur_reguler", date: monday });
-      if (!rate) {
-        missing.add(`tarif lembur reguler ${w.kind.jenis} in-house`);
-        continue;
-      }
-      taken.add(key);
-      const j = jam(over);
-      newItems.push({
-        period_id: p.id, user_id: userId, assignment_id: "", rate_id: rate.id, jenis_jam: "lembur_reguler",
-        jam_atau_hari: j, tarif: rate.nilai ?? 0, nominal: Math.round(j * (rate.nilai ?? 0)),
-        keterangan: `Minggu ${fmtDate(monday)}–${fmtDate(addDays(monday, 6))}: ${jam(w.menit)} jam ⟨${brand}|${monday}⟩`,
-        status_konfirmasi_host: "", batal: false, request_id: "", adjustment_id: "", brand_id: brand, tanggal: monday,
-      });
-    }
+    // 4. Lembur reguler in-house tidak lagi dihitung di sini (Spesifikasi B2: lewat Talenta).
+    void weekly;
 
     // 5. Transport hari kampanye: satu kali per orang per hari.
-    const transportCamps = ctx.campaigns.filter((c) => c.transport_aktif);
+    // Spesifikasi B6: bawaan mati; transport karyawan lewat pengajuan Payday/Twindate.
+    const transportCamps = ctx.settings.transport_otomatis_kampanye === "ya" ? ctx.campaigns.filter((c) => c.transport_aktif) : [];
     if (transportCamps.length) {
       const days = new Map<string, { a: Row<"session_assignments">; date: string; brand: string; start: string }>();
       for (const a of eligible) {

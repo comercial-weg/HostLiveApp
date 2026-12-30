@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS = {
   jam_additional: { nilai: "22:00-02:00", ket: "Rentang jam lembur additional" },
   adjustment_batas_jam_koordinator: { nilai: "4", ket: "Koordinator boleh menyetujui penyesuaian sampai sekian jam" },
   adjustment_batas_rupiah_koordinator: { nilai: "300000", ket: "Koordinator boleh menyetujui penyesuaian sampai sekian rupiah" },
-  bobot_leaderboard_host: { nilai: '{"gmv_jam":40,"gpm":20,"konversi":15,"kehadiran":15,"qc":10}', ket: "Bobot leaderboard host (%); QC fase 3 dibagi ke tiga indeks" },
+  bobot_leaderboard_host: { nilai: '{"gmv_jam":40,"gpm":20,"konversi":15,"kehadiran":10,"kehadiran_jadwal":5,"qc":10,"laporan_lengkap":0}', ket: 'Bobot leaderboard host (%), total 100. "kehadiran" = ketepatan waktu, "kehadiran_jadwal" = kehadiran vs jadwal. QC fase 3 dibagi ke tiga indeks' },
   bobot_leaderboard_op: { nilai: '{"laporan_tepat":25,"lolos_verifikasi":25,"checklist":20,"kehadiran":15,"gmv_jam":15}', ket: "Bobot leaderboard OP (%)" },
   leaderboard_min_jam_host: { nilai: "10", ket: "Minimal jam live host per bulan untuk masuk leaderboard" },
   leaderboard_min_sesi_op: { nilai: "10", ket: "Minimal sesi OP per bulan untuk masuk leaderboard" },
@@ -37,6 +37,16 @@ export const DEFAULT_SETTINGS = {
   format_nomor_pembayaran: { nilai: "PAY/{BRAND}/{YYYY}/{MM}/{SEQ}", ket: "Format nomor dokumen pembayaran" },
   format_nomor_memo: { nilai: "MEMO/{BRAND}/{YYYY}/{MM}/{SEQ}", ket: "Format nomor internal memo" },
   format_nomor_adjustment: { nilai: "ADJ/{YYYY}/{MM}/{SEQ}", ket: "Format nomor catatan manual" },
+  // Spesifikasi 30 Des 2026 (B1–B6, M2): lembur karyawan diajukan di Talenta; Host Live hanya mengestimasi dan mengingatkan.
+  batas_lembur_brand: { nilai: '{"Heylocal":35,"Heymale":35,"Boonaboo":30}', ket: "Lembur karyawan: batas jam per minggu (Senin–Minggu) per nama brand. Host multi-brand memakai batas brand utamanya (jam terbanyak minggu itu)" },
+  batas_lembur_default: { nilai: "35", ket: "Lembur karyawan: batas jam per minggu untuk brand yang tidak disebut di atas" },
+  libur_nasional: { nilai: '["2026-12-25","2027-01-01"]', ket: 'Daftar tanggal libur nasional, mis. ["2027-01-01","2027-03-20"]. Semua jam host karyawan di tanggal ini dihitung lembur dan tidak masuk batas mingguan' },
+  tarif_lembur_estimasi: { nilai: "30000", ket: "Lembur karyawan: tarif per jam untuk estimasi biaya (ROAS). Bayarnya tetap lewat Talenta" },
+  transport_payday_rupiah: { nilai: "50000", ket: "Uang transport host karyawan per pengajuan Payday/Twindate" },
+  makan_payday_rupiah: { nilai: "25000", ket: "Uang makan host karyawan per pengajuan Payday/Twindate" },
+  transport_otomatis_kampanye: { nilai: "tidak", ket: '"ya" = transport dihitung otomatis dari kalender kampanye. Bawaan "tidak": transport lewat pengajuan host karyawan agar tidak dibayar dua kali' },
+  nama_tier: { nilai: '{"1":"Tier 1","2":"Tier 2","3":"Tier 3"}', ket: "Nama tier fee host freelance. Tarif tiap tier diatur di Data Master → Rate card (bawaan Tier 1 Rp50.000, Tier 2 Rp60.000, Tier 3 Rp75.000; tanpa tier Rp75.000)" },
+  syarat_tier: { nilai: '{"2":{"bulan":3,"skor":50,"kehadiran":90},"3":{"bulan":6,"skor":70,"kehadiran":95}}', ket: "Syarat saran naik tier: minimal bulan bekerja, skor leaderboard bulan lalu, dan kehadiran (%). Aplikasi hanya memberi saran; Koordinator yang memutuskan" },
   hari_publikasi_jadwal: { nilai: "0", ket: "Hari publikasi jadwal (0=Minggu, 6=Sabtu)" },
 } as const;
 

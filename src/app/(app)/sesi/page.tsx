@@ -51,7 +51,7 @@ export default async function SesiPage() {
                 {running && <Link prefetch={false} href={`/sesi/live/${a.id}`} className={btn.big}><Radio className="h-5 w-5" aria-hidden /> Buka layar live</Link>}
                 <div className="grid grid-cols-2 gap-2">
                   <Link prefetch={false} href={`/sesi/${s.id}/checklist`} className={btn.secondary}>
-                    <ClipboardCheck className="h-4 w-4" aria-hidden /> Checklist {m.checklist ? <Badge tone={m.checklist.status === "lengkap" ? "green" : "amber"}>{m.checklist.status.replace(/_/g, " ")}</Badge> : null}
+                    <ClipboardCheck className="h-4 w-4" aria-hidden /> Serah terima{m.checklist?.status === "ada_kendala" ? <Badge tone="amber">kendala</Badge> : null}
                   </Link>
                   <Link prefetch={false} href={`/sesi/${s.id}/laporan`} className={btn.secondary}>
                     <ClipboardList className="h-4 w-4" aria-hidden /> Laporan {m.report ? <StatusBadge status={m.report.status} /> : null}

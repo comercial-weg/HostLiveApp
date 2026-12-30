@@ -52,7 +52,7 @@ export default async function LiveScreen({ params }: { params: Promise<{ aid: st
         {m.pulang && <div className="rounded-xl bg-white/10 px-3 py-3 text-center text-sm">Absen pulang tercatat {fmtTime(m.pulang.waktu_server)}</div>}
         <div className="grid grid-cols-3 gap-2">
           <Link prefetch={false} href={`/sesi/${s.id}/checklist#kendala`} className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl bg-white/10 text-xs hover:bg-white/20"><TriangleAlert className="h-5 w-5" aria-hidden />Kendala</Link>
-          <Link prefetch={false} href={`/sesi/${s.id}/checklist`} className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl bg-white/10 text-xs hover:bg-white/20"><ClipboardCheck className="h-5 w-5" aria-hidden />Checklist</Link>
+          <Link prefetch={false} href={`/sesi/${s.id}/checklist#serah-terima`} className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl bg-white/10 text-xs hover:bg-white/20"><ClipboardCheck className="h-5 w-5" aria-hidden />Serah terima</Link>
           <Link prefetch={false} href={`/sesi/${s.id}/laporan`} className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl bg-white/10 text-xs hover:bg-white/20"><ClipboardList className="h-5 w-5" aria-hidden />Laporan</Link>
         </div>
       </div>

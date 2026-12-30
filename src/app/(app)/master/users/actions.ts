@@ -92,6 +92,11 @@ export const saveFotoAction = safe(async (_p: ActionResult | null, fd: FormData)
   const u = await requireUser();
   if (!can(u, "master", "K") && !hasRole(u, "hr")) throw new RuleError("Hanya Super Admin atau HR yang bisa mengganti foto profil.");
   const userId = str(fd, "user_id");
+  if (str(fd, "hapus") === "1") {
+    await upsertProfile(userId, { foto_profil: "" }, await actorOf(u));
+    revalidatePath(`/master/users/${userId}`);
+    return { ok: true, message: "Foto profil dihapus." };
+  }
   const file = fd.get("foto");
   if (!(file instanceof File) || !file.size) throw new RuleError("Pilih file foto dulu.");
   if (!file.type.startsWith("image/")) throw new RuleError("File harus berupa gambar (JPG/PNG).");

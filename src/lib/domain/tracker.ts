@@ -50,9 +50,15 @@ export const HANDOVER_ITEMS = [
   { key: "serah_studio", label: "Studio rapi dan siap dipakai" },
 ];
 
+/**
+ * Spesifikasi C1: daftar kesiapan sebelum live (pra_live) dihapus karena sudah rutin. Catatan
+ * "pra_live" tetap dipakai untuk melaporkan kendala sesi, tanpa butir centang. Data lama disimpan
+ * dan masih ditampilkan di detail tracker (CHECKLIST_GROUPS).
+ */
 export function checklistItems(jenis: "pra_live" | "serah_terima", ringkas: boolean) {
+  void ringkas;
   if (jenis === "serah_terima") return HANDOVER_ITEMS;
-  return CHECKLIST_GROUPS.flatMap((g) => g.items).filter((i) => !ringkas || i.ringkas);
+  return [];
 }
 
 export function activeAssignments(assignments: Row<"session_assignments">[], sessionId: string) {
@@ -82,6 +88,7 @@ export async function saveChecklist(
 ) {
   const { session, assignments, canFill } = await sessionAccess(u, input.sessionId);
   if (!canFill) throw new RuleError("Hanya yang bertugas di sesi ini yang bisa mengisi checklist.");
+  if (input.jenis === "pra_live" && !input.kendala.trim()) throw new RuleError("Tulis kendalanya dulu.");
   const ringkas = !(session.butuh_op && session.butuh_op > 0);
   const items = checklistItems(input.jenis, ringkas);
   const item = Object.fromEntries(items.map((i) => [i.key, input.checked.includes(i.key)]));
