@@ -8,7 +8,7 @@ import { getSettings } from "@/lib/settings";
 import { todayWib, bulanPanjang } from "@/lib/time";
 import { Alert, Badge, Card, PageHeader, Table, Td, input, num, pct, rupiah, btn, cx } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
-import { AutoForm } from "../dashboard/_autoform";
+import { AutoForm } from "@/components/auto-form";
 import { freezeAction } from "./actions";
 
 export const dynamic = "force-dynamic";

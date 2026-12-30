@@ -12,6 +12,7 @@ import { hasRole, isHostOrOp } from "@/lib/rbac";
 import { Alert, Card, PageHeader, Stat, Table, Td, num, pct, rupiah, btn, cx } from "@/components/ui";
 import { BarList, Delta, Funnel, Heatmap, LineChart, Scatter, StackBar, shortNum } from "@/components/charts";
 import { FilterBar } from "./_filters";
+import { AutoForm } from "@/components/auto-form";
 import { PersonView } from "./_person";
 
 export const dynamic = "force-dynamic";
@@ -116,9 +117,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
         {kpiStat("konversi", <Ikon.keranjang className="h-3.5 w-3.5 text-link" aria-hidden />)}
       </div>
 
-      <nav className="no-print -mx-4 flex gap-1 overflow-x-auto border-b border-slate-200 px-4 sm:mx-0 sm:px-0" aria-label="Tab dashboard">
+      <nav className="no-print no-scrollbar -mx-4 flex gap-1 overflow-x-auto border-b border-slate-200 px-4 sm:mx-0 sm:px-0" aria-label="Tab dashboard">
         {tabs.map(([k, label]) => (
-          <Link key={k} prefetch={false} href={tabHref(k)} aria-current={tab === k ? "page" : undefined} className={cx("whitespace-nowrap border-b-2 px-3 py-2 text-sm", tab === k ? "border-primary font-semibold text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
+          <Link key={k} prefetch={false} href={tabHref(k)} aria-current={tab === k ? "page" : undefined} className={cx("inline-flex min-h-11 items-center whitespace-nowrap border-b-2 px-3 text-sm lg:min-h-9", tab === k ? "border-primary font-semibold text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
             {label}
           </Link>
         ))}
@@ -149,13 +150,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
             title={`Breakdown per hari — ${md.label}`}
             className="xl:col-span-2"
             actions={
-              <form action="/dashboard" className="no-print">
+              <AutoForm action="/dashboard" className="no-print">
                 {Object.entries({ ...f, tab: "ringkasan" }).filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={String(v)} />)}
-                <select name="metrik" defaultValue={metrik} className="rounded-lg border border-slate-300 px-2 py-1 text-xs" aria-label="Metrik grafik">
+                <select name="metrik" defaultValue={metrik} className="min-h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm lg:min-h-8 lg:text-xs" aria-label="Metrik grafik">
                   {BREAKDOWN_METRIK.map((k) => <option key={k} value={k}>{kpiDef(k)?.label ?? k}</option>)}
                 </select>
-                <button className="ml-1 rounded-lg border border-slate-300 px-2 py-1 text-xs">Ganti</button>
-              </form>
+                <noscript><button className="ml-1 rounded-lg border border-slate-300 px-2 py-1 text-xs">Ganti</button></noscript>
+              </AutoForm>
             }
           >
             <LineChart labels={bd.dates.map((d) => d.slice(5))} series={bd.series} format={(n) => (md.format === "persen" ? `${num(n * 100, 1)}%` : shortNum(n))} />
