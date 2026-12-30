@@ -100,6 +100,7 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
         worker && { href: "/sesi", label: "Sesi & Absen", icon: "sesi", mobile: true },
         hasRole(u, "super_admin", "manager", "koordinator", "brand_approval", "finance", "hr") && f("absensi") && { href: "/absensi", label: "Absensi", icon: "absensi" },
         hasRole(u, "super_admin", "manager", "koordinator", "brand_approval") && { href: "/tracker", label: "Tracker & Verifikasi", icon: "tracker" },
+        hasRole(u, "super_admin", "manager", "koordinator") && { href: "/dashboard/data", label: "Status Data & Kunci", icon: "kunci" },
         f("dashboard") && { href: "/dashboard", label: worker && !mgr ? "Performa Saya" : "Dashboard", icon: "dashboard", mobile: !worker },
         f("leaderboard") && { href: "/leaderboard", label: "Leaderboard", icon: "leaderboard" },
         hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr") && { href: "/roas", label: "ROAS Live", icon: "roas" },

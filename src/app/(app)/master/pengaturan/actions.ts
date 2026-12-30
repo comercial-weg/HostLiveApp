@@ -54,7 +54,7 @@ export const saveSettingsAction = safe(async (_p: ActionResult | null, fd: FormD
       if (!/^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/.test(v) || !Number.isFinite(a) || !Number.isFinite(b)) errors.push(`${label}: format HH:MM-HH:MM`);
     }
     if (key === "tanggal_payday" && !v.split(/[,\s]+/).filter(Boolean).every((d) => Number.isInteger(Number(d)) && Number(d) >= 1 && Number(d) <= 31)) errors.push(`${label}: daftar tanggal 1–31 dipisah koma, contoh 25,26`);
-    if ((key === "transport_otomatis_kampanye" || key === "twindate_otomatis") && !["ya", "tidak"].includes(v)) errors.push(`${label}: isi ya atau tidak`);
+    if ((key === "transport_otomatis_kampanye" || key === "twindate_otomatis" || key === "bayar_wajib_final") && !["ya", "tidak"].includes(v)) errors.push(`${label}: isi ya atau tidak`);
     if (key === "batas_lembur_brand" || key === "nama_tier") {
       try {
         const o = JSON.parse(v || "{}") as Record<string, unknown>;

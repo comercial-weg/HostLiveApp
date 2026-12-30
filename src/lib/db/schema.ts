@@ -58,7 +58,11 @@ export const TABLES = {
   data_imports: {
     jenis: "s", file_url: "s", jumlah_baris: "n", baris_berhasil: "n",
     baris_gagal: "n", catatan_error: "j", diimpor_oleh: "s",
+    // Spesifikasi U9: sidik isi file (sha256) agar file yang sama persis tidak diimpor dua kali.
+    hash_isi: "s", brand_id: "s", platform_id: "s",
   },
+  // Spesifikasi D1: koordinator mengunci data satu brand untuk satu minggu (Senin) → data final.
+  data_locks: { brand_id: "s", minggu: "s", dikunci_oleh: "s", dikunci_at: "t", dibuka_oleh: "s", dibuka_at: "t", alasan_buka: "s" },
 
   // ── B. Rekrutmen dan kontrak ───────────────────────────────────────────
   job_openings: { brand_id: "s", posisi: "s", jenis: "s", kuota: "n", status: "s", link_publik: "s" },
@@ -158,6 +162,10 @@ export const TABLES = {
     terlambat: "b",
     // Revisi #7: { field: nilai_ocr } untuk isian yang nilai akhirnya sama dengan hasil baca foto dashboard (audit).
     ocr_fields: "j",
+    // Spesifikasi O1/O2/D1: sementara (OCR/isian host) → selisih | terverifikasi (dicek file) → final (dikunci).
+    status_data: "s",
+    // Angka laporan sebelum ditimpa file bulk (untuk kroscek koordinator saat selisih).
+    angka_sebelum_file: "j",
   },
   live_report_products: { report_id: "s", product_id: "s", peringkat: "n", qty: "n", gmv: "n" },
   live_events: { session_id: "s", jenis: "s", product_id: "s", waktu: "t", user_id: "s" },

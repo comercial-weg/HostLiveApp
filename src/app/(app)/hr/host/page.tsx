@@ -5,7 +5,7 @@ import { kontrakTerbaru, sisaHari, workers } from "@/lib/domain/hr";
 import { tierAt } from "@/lib/domain/payment";
 import { can } from "@/lib/rbac";
 import { fmtDate, todayWib } from "@/lib/time";
-import { Badge, Card, PageHeader, StatusBadge, Table, Td, input } from "@/components/ui";
+import { Alert, Badge, Card, PageHeader, StatusBadge, Table, Td, input } from "@/components/ui";
 import { AutoForm } from "@/components/auto-form";
 import { HrTabs, requireHr } from "../_tabs";
 
@@ -24,10 +24,24 @@ export default async function HrHostPage({ searchParams }: { searchParams: Promi
     .filter((x) => !sp.brand || L.brandsOf(x.id).includes(sp.brand))
     .filter((x) => u.brandIds === "all" || L.brandsOf(x.id).some((b) => (u.brandIds as string[]).includes(b)));
   const detail = can(u, "master");
+  // Spesifikasi H5: status karyawan/freelance menentukan cara bayar, pengingat Talenta, dan menu pengajuan.
+  const tanpaStatus = L.users.filter((x) => {
+    if (x.deleted_at || x.status === "keluar") return false;
+    const roles = L.rolesOf(x.id).filter((r) => /^(host|op)_/.test(r));
+    if (!roles.length) return false;
+    const p = L.profile.get(x.id);
+    if (!p || !["freelance", "inhouse"].includes(p.status_kerja)) return true;
+    return !roles.some((r) => r.endsWith(p.status_kerja === "inhouse" ? "_inhouse" : "_freelance"));
+  });
   return (
     <div className="space-y-4">
       <PageHeader title="Data host" desc="Profil, status freelance atau karyawan, brand, dan status aktif host & OP. Ubah data lewat halaman akun." />
       <HrTabs active="/hr/host" />
+      {tanpaStatus.length > 0 && (
+        <Alert tone="amber">
+          {tanpaStatus.length} akun host/OP belum punya status kerja atau statusnya tidak sesuai peran: {tanpaStatus.map((x) => x.nama_lengkap).join(", ")}. Status ini menentukan cara bayar, pengingat Talenta, dan menu pengajuan; perbaiki di halaman akun.
+        </Alert>
+      )}
       <AutoForm action="/hr/host" className="flex flex-wrap items-end gap-2 text-sm">
         <label>Peran<select name="jenis" defaultValue={sp.jenis ?? ""} className={input}><option value="">Host & OP</option><option value="host">Host</option><option value="op">OP</option></select></label>
         <label>Status kerja<select name="kerja" defaultValue={sp.kerja ?? ""} className={input}><option value="">Semua</option><option value="freelance">Freelance</option><option value="inhouse">Karyawan</option></select></label>

@@ -177,6 +177,16 @@ src/app/(app)/       halaman per modul
 - **HR2:** kontrak bisa diberi file (PDF/foto); cron harian mengirim pengingat 30 dan 7 hari sebelum kontrak habis (sekali per batas).
 - **HR4/HR5:** rekap hadir/terlambat/izin/tanpa izin (izin menunggu dihitung terpisah) dan riwayat perubahan tarif, tier, kontrak, bayaran dari log audit (hanya-baca).
 
+### Spesifikasi kelompok 2 (bagian tanpa file asli): status data, kunci, multi-host
+
+- **Status data per sesi (`src/lib/domain/data-status.ts`, `live_reports.status_data`):** Sementara (isian host/OCR) → Terverifikasi (cocok dengan file bulk, selisih ≤1%) atau Selisih (>1%, angka file tetap dipakai, angka lama disimpan di `angka_sebelum_file`) → Final (minggu dikunci). Isian yang sebelumnya kosong hanya dilengkapi, bukan selisih.
+- **`/dashboard/data` (Status Data & Kunci):** per brand per minggu: jumlah per status, daftar cek (selisih, hanya di laporan/OCR, tanpa laporan, baris file tanpa sesi), tombol "Sudah dicek" / "Tetapkan tanpa file", serta kunci/buka kunci minggu (tabel `data_locks`, buka kunci wajib alasan). Kunci ditolak selama masih ada yang perlu dicek. Hanya Koordinator dan Super Admin yang mengunci.
+- **Impor:** baris di minggu yang dikunci tidak diterapkan; file video ditolak ("Ini data video, bukan data LIVE"); file dengan isi sama persis (`data_imports.hash_isi`, sha256) dilewati walau namanya berbeda; "-" tetap kosong; unggah ulang memperbarui sesi yang sama.
+- **Bayar dari data final (F2):** pengaturan `bayar_wajib_final` (bawaan `tidak`). Bila `ya`, sesi yang minggunya belum dikunci tidak ikut dibayar.
+- **Multi-host (H3):** penjualan, penonton, dan jam di leaderboard/dashboard per orang serta GMV per host di ROAS dibagi sesuai porsi jam di jadwal, lalu jam absen, lalu rata; leaderboard menandai "n sesi estimasi".
+- **Status kerja (H5):** profil host/OP wajib karyawan (inhouse) atau freelance; `/hr/host` menandai akun yang kosong atau tidak sesuai peran.
+- Menunggu file asli: deteksi otomatis 5 jenis file (Live List, Overview, Product List, Live Analysis, Core Stats), pemetaan kolom GMV final (L6), dan pasangan kolom kroscek OCR (O3).
+
 ### Spesifikasi kelompok 5: halaman ROAS live (Brief Fitur ROAS Live)
 
 - **`/roas`:** ROAS live (GMV ÷ biaya dicentang), rasio biaya, total GMV, total biaya, dan daftar item dengan centang. Centang menghitung ulang di peramban tanpa memuat ulang (`src/lib/domain/roas-calc.ts`) dan tersimpan per pengguna (`users.roas_pilihan`). Di samping ROAS selalu tertulis item yang ikut dihitung. Item tanpa data menampilkan "Belum ada data"; tanpa centang ROAS "-".

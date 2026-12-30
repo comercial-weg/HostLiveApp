@@ -19,6 +19,7 @@ const GROUPS: { title: string; keys: SettingKey[] }[] = [
   { title: "Leaderboard", keys: ["bobot_leaderboard_host", "bobot_leaderboard_op", "leaderboard_min_jam_host", "leaderboard_min_sesi_op", "tanggal_payday", "twindate_otomatis"] },
   { title: "Impor Seller Center", keys: ["impor_toleransi_menit", "pemetaan_impor_seller_center"] },
   { title: "ROAS live", keys: ["gaji_boleh_lihat"] },
+  { title: "Data final", keys: ["bayar_wajib_final"] },
 ];
 
 export default async function SettingsPage() {
@@ -50,7 +51,7 @@ export default async function SettingsPage() {
                       <select name={k} defaultValue={s[k]} className={input}>
                         {["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"].map((h, i) => <option key={i} value={i}>{h}</option>)}
                       </select>
-                    ) : k === "transport_otomatis_kampanye" || k === "twindate_otomatis" ? (
+                    ) : k === "transport_otomatis_kampanye" || k === "twindate_otomatis" || k === "bayar_wajib_final" ? (
                       <select name={k} defaultValue={s[k]} className={input}>
                         <option value="tidak">tidak</option>
                         <option value="ya">ya</option>
