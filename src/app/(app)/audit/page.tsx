@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { all } from "@/lib/db";
+import { all, find } from "@/lib/db";
+import { canSeeGaji } from "@/lib/domain/roas";
+import { getSettings } from "@/lib/settings";
 import { TABLES } from "@/lib/db/schema";
 import { loadLookups } from "@/lib/domain/common";
 import { fmtDateTime, wibToIso } from "@/lib/time";
@@ -28,12 +30,15 @@ function diff(before: unknown, after: unknown): [string, unknown, unknown][] {
 const AKSI_TONE: Record<string, "green" | "blue" | "red" | "amber" | "gray"> = { buat: "green", ubah: "blue", hapus: "red", login: "gray", nonaktifkan: "amber" };
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ entitas?: string; aktor?: string; dari?: string; sampai?: string; id?: string; aksi?: string; hal?: string }> }) {
-  await requireUser("audit");
+  const u = await requireUser("audit");
   const sp = await searchParams;
   const L = await loadLookups();
+  // Brief ROAS bagian 6: nominal gaji per orang hanya untuk Finance, HR, dan yang diberi izin.
+  const gajiOk = canSeeGaji(u, await getSettings(), (await find("users", u.id)) ?? undefined);
   const from = sp.dari ? wibToIso(sp.dari, "00:00") : "";
   const to = sp.sampai ? wibToIso(sp.sampai, "23:59") : "";
   const logs = (await all("audit_logs"))
+    .filter((l) => gajiOk || l.entitas !== "worker_salaries")
     .filter((l) => !sp.entitas || l.entitas === sp.entitas)
     .filter((l) => !sp.aktor || l.aktor_id === sp.aktor)
     .filter((l) => !sp.aksi || l.aksi === sp.aksi)

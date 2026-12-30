@@ -30,6 +30,8 @@ export const TABLES = {
     password_hash: "s", status: "s", last_login: "t",
     // Brief UI/UX 5C: tema pilihan pengguna (standar/pink/biru/mono), tersimpan di akun.
     tema: "s",
+    // Brief ROAS bagian 4.7: item biaya yang dicentang di halaman ROAS (JSON), per pengguna.
+    roas_pilihan: "s",
   },
   roles: { kode: "s", nama: "s" },
   user_roles: { user_id: "s", role_id: "s" },
@@ -205,6 +207,14 @@ export const TABLES = {
     jalur: "s",
   },
   payment_proofs: { request_id: "s", user_id: "s", file_url: "s", tanggal_bayar: "s", diunggah_oleh: "s" },
+  // Brief ROAS: gaji bulanan host karyawan (rahasia: hanya Finance/HR/yang diberi izin).
+  worker_salaries: { user_id: "s", gaji_bulanan: "n", berlaku_mulai: "s", catatan: "s" },
+  // Brief ROAS: biaya yang diisi manual. jenis = operasional | iklan | diskon | tambahan.
+  // kode = komponen (listrik/internet/cuci_ac/perawatan) atau kode item tambahan.
+  roas_costs: {
+    jenis: "s", kode: "s", brand_id: "s", platform_id: "s", studio_id: "s",
+    mulai: "s", selesai: "s", nominal: "n", keterangan: "s",
+  },
   adjustments: {
     nomor: "s", user_id: "s", jenis: "s", assignment_id: "s", report_id: "s", request_id: "s",
     period_id: "s", nilai_jam: "n", nilai_rupiah: "n", alasan: "s", bukti_url: "s",

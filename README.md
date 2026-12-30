@@ -176,3 +176,12 @@ src/app/(app)/       halaman per modul
 - **FN7:** host melihat slipnya sendiri hanya setelah pembayarannya berstatus Dibayar; pengelola tetap bisa melihat lebih dulu. Halaman Slip & Unduhan berisi slip per orang dan Excel per pengajuan.
 - **HR2:** kontrak bisa diberi file (PDF/foto); cron harian mengirim pengingat 30 dan 7 hari sebelum kontrak habis (sekali per batas).
 - **HR4/HR5:** rekap hadir/terlambat/izin/tanpa izin (izin menunggu dihitung terpisah) dan riwayat perubahan tarif, tier, kontrak, bayaran dari log audit (hanya-baca).
+
+### Spesifikasi kelompok 5: halaman ROAS live (Brief Fitur ROAS Live)
+
+- **`/roas`:** ROAS live (GMV ÷ biaya dicentang), rasio biaya, total GMV, total biaya, dan daftar item dengan centang. Centang menghitung ulang di peramban tanpa memuat ulang (`src/lib/domain/roas-calc.ts`) dan tersimpan per pengguna (`users.roas_pilihan`). Di samping ROAS selalu tertulis item yang ikut dihitung. Item tanpa data menampilkan "Belum ada data"; tanpa centang ROAS "-".
+- **Item:** gaji host karyawan, fee freelance (jam jadwal × tarif/tier), lembur karyawan (estimasi dari absen, batas mingguan dari semua sesi lalu dibagi ke sesi, libur nasional dihitung penuh sekali), transport & makan (pengajuan disetujui; Rp0 bila tidak ada), operasional studio (per bulan × hari periode ÷ hari bulan), iklan live (biaya iklan dari laporan + input manual), dan item tambahan yang dibuat Koordinator/Admin. Diskon & voucher tampil sebagai info, tidak masuk ROAS.
+- **Filter:** periode, brand, platform, studio, tanpa Payday & Twindate.
+- **Biaya manual (`/roas/biaya`):** tabel `roas_costs` (operasional/iklan/diskon/tambahan), item tambahan di pengaturan `roas_item_tambahan`, tarif lembur `tarif_lembur_estimasi`.
+- **Gaji (`/hr/gaji`):** tabel `worker_salaries` dengan tanggal berlaku. Nominal gaji per orang dan ROAS per host hanya dikirim server ke Finance, HR, Super Admin, dan pengguna di pengaturan `gaji_boleh_lihat`; yang lain hanya menerima total gaji gabungan. Log audit gaji juga disembunyikan dari yang tidak berhak.
+- GMV memakai laporan sesi terverifikasi; pemetaan kolom final (Shopee "Pesanan Siap Dikirim", TikTok "GMV LIVE") mengikuti impor Seller Center di kelompok 2.

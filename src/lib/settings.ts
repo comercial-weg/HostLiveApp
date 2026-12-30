@@ -50,6 +50,8 @@ export const DEFAULT_SETTINGS = {
   nama_tier: { nilai: '{"1":"Tier 1","2":"Tier 2","3":"Tier 3"}', ket: "Nama tier fee host freelance. Tarif tiap tier diatur di Data Master → Rate card (bawaan Tier 1 Rp50.000, Tier 2 Rp60.000, Tier 3 Rp75.000; tanpa tier Rp75.000)" },
   syarat_tier: { nilai: '{"2":{"bulan":3,"skor":50,"kehadiran":90},"3":{"bulan":6,"skor":70,"kehadiran":95}}', ket: "Syarat saran naik tier: minimal bulan bekerja, skor leaderboard bulan lalu, dan kehadiran (%). Aplikasi hanya memberi saran; Koordinator yang memutuskan" },
   hari_publikasi_jadwal: { nilai: "0", ket: "Hari publikasi jadwal (0=Minggu, 6=Sabtu)" },
+  roas_item_tambahan: { nilai: "[]", ket: "Item biaya tambahan di halaman ROAS (diatur Koordinator/Admin di halaman ROAS → Biaya)" },
+  gaji_boleh_lihat: { nilai: "", ket: "Selain Finance, HR, dan Super Admin: email atau no. WA pengguna yang boleh melihat gaji per orang (pisahkan dengan koma)" },
 } as const;
 
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;
