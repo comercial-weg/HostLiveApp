@@ -8,6 +8,23 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Baris yang bisa digeser di HP tanpa scrollbar yang mengganggu. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* HP: area sentuh "Filter lain", "Rincian", dsb. minimal ~44 px (Brief UI/UX bagian 5). */
+@layer base {
+  @media (max-width: 1023px) {
+    summary {
+      padding-block: 0.75rem;
+    }
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;

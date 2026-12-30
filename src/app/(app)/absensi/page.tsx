@@ -1,3 +1,4 @@
+import { AutoForm } from "@/components/auto-form";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -98,7 +99,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
           </>
         }
       />
-      <form className="mb-4 flex flex-wrap items-end gap-2" method="get">
+      <AutoForm action="/absensi" className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end">
         <Field label="Tanggal"><input type="date" name="tanggal" defaultValue={tanggal} className={input} /></Field>
         <Field label="Brand">
           <select name="brand" defaultValue={sp.brand ?? ""} className={input}>
@@ -111,8 +112,8 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
             {STATUS_FILTER.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
           </select>
         </Field>
-        <button className={btn.secondary}>Terapkan</button>
-      </form>
+        <noscript><button className={btn.secondary}>Terapkan</button></noscript>
+      </AutoForm>
 
       {canVerify && <ApproveManyForm />}
       <div>
@@ -153,7 +154,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
                         </Form>
                       </details>
                     )}
-                    {canVerify && <Link prefetch={false} className="mt-2 inline-block text-link underline" href={`/absensi/manual?assignment=${a.id}`}>Absen manual</Link>}
+                    {canVerify && <Link prefetch={false} className={cx(btn.small, "mt-2")} href={`/absensi/manual?assignment=${a.id}`}>Absen manual</Link>}
                   </div>
                 </div>
               </Card>

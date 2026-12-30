@@ -2,7 +2,7 @@ import { Filters } from "@/lib/domain/analytics";
 import { Lookups } from "@/lib/domain/common";
 import { JENIS_LIVE } from "@/lib/domain/kpi";
 import { input, cx } from "@/components/ui";
-import { AutoForm } from "./_autoform";
+import { AutoForm } from "@/components/auto-form";
 
 const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 

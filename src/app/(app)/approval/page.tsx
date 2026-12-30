@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { canApprove } from "@/lib/nav";
 import { loadLookups } from "@/lib/domain/common";
 import { APPROVAL_LABEL, loadApprovals, type ApprovalCard, type ApprovalType } from "@/lib/domain/approvals";
-import { Badge, Card, PageHeader, btn, cx, input } from "@/components/ui";
+import { Badge, Card, PageHeader, btn, chip, chipRow, cx, input } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { weekAction } from "../jadwal/actions";
 import { decideLeaveAction, decideSwapAction } from "../pengajuan/actions";
@@ -43,10 +43,10 @@ export default async function ApprovalPage({ searchParams }: { searchParams: Pro
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <PageHeader title="Approval" desc="Semua yang menunggu keputusan Anda, yang paling lama menunggu di atas. Keputusan langsung mengirim notifikasi dan tercatat di log audit." />
-      <nav className="flex flex-wrap gap-1" aria-label="Jenis">
-        <Link prefetch={false} href="/approval" className={cx(!jenis ? btn.primary : btn.secondary)}>Semua · {all.length}</Link>
+      <nav className={chipRow} aria-label="Jenis">
+        <Link prefetch={false} href="/approval" className={chip(!jenis)}>Semua · {all.length}</Link>
         {(Object.keys(APPROVAL_LABEL) as ApprovalType[]).filter((t) => count(t)).map((t) => (
-          <Link key={t} prefetch={false} href={`/approval?jenis=${t}`} className={cx(jenis === t ? btn.primary : btn.secondary)}>{APPROVAL_LABEL[t]} · {count(t)}</Link>
+          <Link key={t} prefetch={false} href={`/approval?jenis=${t}`} className={chip(jenis === t)}>{APPROVAL_LABEL[t]} · {count(t)}</Link>
         ))}
       </nav>
       {cards.length === 0 && <Card><p className="py-6 text-center text-sm text-slate-500">Tidak ada yang menunggu keputusan Anda.</p></Card>}

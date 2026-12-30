@@ -13,7 +13,8 @@ export function PageHeader({ title, desc, actions }: { title: string; desc?: Rea
         <h1 className="text-[22px] font-bold leading-tight text-slate-900 lg:text-2xl">{title}</h1>
         {desc && <p className="mt-1 text-sm text-slate-500">{desc}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {/* HP: tombol header satu baris yang bisa digeser, tidak mendorong konten utama ke bawah. */}
+      {actions && <div className="-mx-4 flex w-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -22,8 +23,8 @@ export function Card({ title, children, className, actions, id }: { title?: Reac
   return (
     <section id={id} className={cx("min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:rounded-xl", className)}>
       {(title || actions) && (
-        <div className="mb-3 flex items-center justify-between gap-2">
-          {title && <h2 className="text-base font-semibold text-slate-800">{title}</h2>}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          {title && <h2 className="min-w-0 text-base font-semibold text-slate-800">{title}</h2>}
           {actions}
         </div>
       )}
@@ -45,10 +46,10 @@ export type Tone = keyof typeof TONES;
 /** Status selalu ikon + teks, tidak hanya warna (Brief UI/UX bagian 5 & 14). */
 const TONE_ICON: Partial<Record<Tone, LucideIcon>> = { green: CircleCheck, red: CircleX, amber: TriangleAlert, blue: Clock, violet: Radio, gray: Pencil };
 
-export function Badge({ children, tone = "gray", icon }: { children: ReactNode; tone?: Tone; icon?: boolean }) {
+export function Badge({ children, tone = "gray", icon, wrap }: { children: ReactNode; tone?: Tone; icon?: boolean; wrap?: boolean }) {
   const I = icon ? TONE_ICON[tone] : undefined;
   return (
-    <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONES[tone])}>
+    <span className={cx("inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", wrap ? "whitespace-normal" : "whitespace-nowrap", TONES[tone])}>
       {I && <I className="h-3 w-3 shrink-0" aria-hidden />}
       {children}
     </span>
@@ -107,8 +108,19 @@ export const btn = {
   secondary: "inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 lg:min-h-9 lg:rounded-lg",
   danger: "inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-rose-700 disabled:opacity-50 lg:min-h-9 lg:rounded-lg",
   ghost: "inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-link hover:bg-soft",
-  small: "inline-flex items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50",
+  small: "inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 lg:min-h-0 lg:rounded-md lg:px-2 lg:text-xs",
 };
+
+/**
+ * Baris pilihan (brand, platform, tab) yang ramah HP: area sentuh 40 px,
+ * satu baris yang bisa digeser di HP, membungkus di layar lebar.
+ */
+export const chipRow = "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:flex-wrap sm:px-0 [&>*]:shrink-0";
+export const chip = (on: boolean) =>
+  cx(
+    "inline-flex min-h-10 items-center whitespace-nowrap rounded-full px-4 text-sm font-medium transition lg:min-h-8 lg:px-3",
+    on ? "bg-primary text-on-primary" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50",
+  );
 
 export const input =
   "block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base shadow-sm focus:border-link/40 focus:outline-none focus:ring-1 focus:ring-link sm:text-sm lg:min-h-9 lg:rounded-lg";

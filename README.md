@@ -138,3 +138,9 @@ src/lib/pdf.ts       PDF dengan kop, nomor dokumen, QR verifikasi, blok tanda ta
 src/lib/notify.ts    notifikasi aplikasi + WA/email
 src/app/(app)/       halaman per modul
 ```
+
+### Penyesuaian HP (poin 21)
+- Komponen bersama: tombol kecil, baris pilihan brand/platform/tab (`chip`, `chipRow`), dan "Filter lain"/rincian punya area sentuh ±40–44 px di HP dan tetap ringkas di laptop. Baris pilihan dan tombol header bisa digeser satu baris di HP sehingga tidak mendorong konten ke bawah.
+- Filter Tracker, Absensi, Dashboard (termasuk pilihan metrik grafik), dan Leaderboard langsung berlaku saat diubah, tanpa tombol Terapkan.
+- Jadwal di HP: bawaan "Per hari" dengan strip minggu (angka merah = slot yang belum ada host), hanya kartu hari terpilih yang tampil; "Tabel minggu" menampilkan tabel penuh. Laptop tidak berubah.
+- Lencana panjang bisa membungkus sehingga halaman tidak melebar dari layar HP.

@@ -12,7 +12,7 @@ import { HostPanel, type PanelHost } from "./_calendar";
 import { getSettings } from "@/lib/settings";
 import { PrintButton } from "./_print";
 import { addDays, fmtDate, fmtDateTime, fmtRange, mondayOf, namaHari, todayWib, wibParts } from "@/lib/time";
-import { Alert, Badge, Card, Field, PageHeader, StatusBadge, btn, input, cx } from "@/components/ui";
+import { Alert, Badge, Card, Field, PageHeader, StatusBadge, btn, input, cx, chip, chipRow } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { SLOT_KELAS, perluKeputusan, type SlotKelas } from "@/lib/domain/slot";
 import { Ikon, IconLabel, LiveBadge, Orang, PlatformChip, SlotChip, platformAksen } from "@/components/icons";
@@ -20,7 +20,7 @@ import { addSessionAction, applySchemeAction, approveEmptyManyAction, decisionMa
 
 export const dynamic = "force-dynamic";
 
-export default async function JadwalPage({ searchParams }: { searchParams: Promise<{ brand?: string; minggu?: string; platform?: string; peran?: string; cari?: string }> }) {
+export default async function JadwalPage({ searchParams }: { searchParams: Promise<{ brand?: string; minggu?: string; platform?: string; peran?: string; cari?: string; hari?: string; tampil?: string }> }) {
   const u = await requireUser("jadwal");
   if (ownOnly(u, "jadwal")) redirect("/saya/jadwal");
   const sp = await searchParams;
@@ -42,6 +42,8 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
   const platformId = sp.platform && L.platforms.some((p) => p.id === sp.platform) ? sp.platform : "";
   const peran = (sp.peran === "host" || sp.peran === "op" ? sp.peran : "") as "" | "host" | "op";
   const cari = (sp.cari ?? "").trim().slice(0, 60);
+  // HP (poin 21 / Brief F6): bawaan tampilan per hari; "tabel" = tabel minggu penuh.
+  const tampil = sp.tampil === "tabel" ? "tabel" : "hari";
   const q = (b: string, m: string, p = platformId) => `/jadwal?brand=${b}&minggu=${m}${p ? `&platform=${p}` : ""}`;
 
   const header = (
@@ -57,9 +59,9 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
       }
     />
   );
-  const pill = (on: boolean) => cx("rounded-full px-3 py-1 text-sm", on ? "bg-primary text-on-primary" : "bg-white text-slate-700 ring-1 ring-slate-200");
+  const pill = chip;
   const brandTabs = (
-    <div className="no-print mb-4 flex flex-wrap items-center gap-2">
+    <div className={cx("no-print mb-4 items-center", chipRow)}>
       {brands.map((b) => (
         <Link prefetch={false} key={b.id} href={q(b.id, monday)} className={pill(b.id === brandId)}>{b.nama}</Link>
       ))}
@@ -114,6 +116,12 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
   const openViol = new Set(issues.pelanggaranTerbuka.map((v) => v.assignment_id));
   const totalJam = sessions.filter((s) => s.status !== "batal").reduce((t, s) => t + sessionMinutes(s) / 60, 0);
   const editable = canManage && week.status !== "menunggu_approval";
+  const todayInWeek = days.includes(todayWib()) ? todayWib() : monday;
+  const hariSel = sp.hari && days.includes(sp.hari) ? sp.hari : todayInWeek;
+  const qm = (extra: Record<string, string>) => {
+    const u2 = new URLSearchParams({ brand: brandId, minggu: monday, ...(platformId ? { platform: platformId } : {}), ...(peran ? { peran } : {}), ...(cari ? { cari } : {}), hari: hariSel, tampil, ...extra });
+    return `/jadwal?${u2.toString()}`;
+  };
   // Panel host (Brief UI/UX F6): jam terpakai minggu ini, batas, dan status kosong/sibuk/izin.
   let panelHosts: PanelHost[] = [];
   if (editable) {
@@ -208,14 +216,20 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
         </div>
       </div>
 
+      <nav className="no-print mb-3 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm md:hidden" aria-label="Tampilan jadwal">
+        {([["hari", "Per hari"], ["tabel", "Tabel minggu"]] as const).map(([k, label]) => (
+          <Link key={k} prefetch={false} href={qm({ tampil: k })} aria-current={tampil === k ? "page" : undefined} className={cx("flex min-h-10 items-center justify-center rounded-lg font-medium", tampil === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-600")}>{label}</Link>
+        ))}
+      </nav>
+
       <Card
-        className="mb-4"
+        className={cx("mb-4", tampil !== "tabel" && "max-md:hidden")}
         title={<IconLabel icon={Ikon.jadwal}>Tabel jadwal keseluruhan · {L.brandName(brandId)}</IconLabel>}
         actions={
           <div className="no-print flex flex-wrap items-center gap-2">
             {week.status === "terbit"
-              ? <Badge tone="green">Terbit · terlihat host/OP{grid.ringkas.baru ? ` · ${grid.ringkas.baru} slot berubah sejak terbit` : ""}</Badge>
-              : <Badge tone="amber">Draf · belum terlihat host/OP</Badge>}
+              ? <Badge tone="green" wrap>Terbit · terlihat host/OP{grid.ringkas.baru ? ` · ${grid.ringkas.baru} slot berubah sejak terbit` : ""}</Badge>
+              : <Badge tone="amber" wrap>Draf · belum terlihat host/OP</Badge>}
             <a className={btn.secondary} href={`/api/schedule/grid?week=${week.id}${platformId ? `&platform=${platformId}` : ""}`}>Excel</a>
             <a className={btn.secondary} href={`/api/schedule/grid?week=${week.id}&format=pdf${platformId ? `&platform=${platformId}` : ""}`}>PDF</a>
             <PrintButton />
@@ -310,12 +324,26 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
         )}
       </Card>
 
-      <h2 className="no-print mb-2 mt-6 text-sm font-semibold text-slate-700">Kartu slot per hari</h2>
-      <div className="no-print grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <h2 className={cx("no-print mb-2 mt-6 text-sm font-semibold text-slate-700", "max-md:hidden")}>Kartu slot per hari</h2>
+      {/* HP: pilih hari lewat strip minggu, hanya kartu hari itu yang tampil. */}
+      <nav className={cx("no-print sticky top-[65px] z-10 -mx-4 mb-3 grid grid-cols-7 gap-1 bg-[var(--bg)] px-4 py-2 md:hidden", tampil === "tabel" && "hidden")} aria-label="Pilih hari">
+        {days.map((date) => {
+          const perlu = sessions.filter((s) => s.tanggal === date && perluKeputusan(kelasOf(s.id))).length;
+          const on = date === hariSel;
+          return (
+            <Link key={date} prefetch={false} href={qm({ hari: date })} aria-current={on ? "date" : undefined} className={cx("relative flex min-h-14 flex-col items-center justify-center rounded-xl text-xs ring-1", on ? "bg-primary text-on-primary ring-transparent" : "bg-white text-slate-700 ring-slate-200")}>
+              <span>{hariLabel(date).slice(0, 3)}</span>
+              <span className="text-base font-semibold">{Number(date.slice(8))}</span>
+              {perlu > 0 && <span className={cx("absolute -right-1 -top-1 min-w-[18px] rounded-full px-1 text-center text-[10px] font-bold leading-[18px]", on ? "bg-white text-rose-700" : "bg-rose-600 text-white")} aria-label={`${perlu} slot belum ada host`}>{perlu}</span>}
+            </Link>
+          );
+        })}
+      </nav>
+      <div className={cx("no-print grid gap-3 md:grid-cols-2 xl:grid-cols-4", tampil === "tabel" && "max-md:hidden")}>
         {days.map((date) => {
           const day = sessions.filter((s) => s.tanggal === date);
           return (
-            <Card key={date} title={<span>{hariLabel(date)} <span className="font-normal text-slate-500">{fmtDate(date)}</span></span>}>
+            <Card key={date} className={cx(date !== hariSel && "max-md:hidden")} title={<span>{hariLabel(date)} <span className="font-normal text-slate-500">{fmtDate(date)}</span></span>}>
               {!day.length && <div className="text-xs text-slate-400">Tidak ada slot</div>}
               <div className="space-y-2">
                 {day.map((s) => {

@@ -5,7 +5,8 @@ import { all, Row } from "@/lib/db";
 import { hasRole } from "@/lib/rbac";
 import { loadLookups, sessionLabel } from "@/lib/domain/common";
 import { activeAssignments, computeMetrics, isTrackerVerifier, reconciliations, sessionsMissingReport, slotAverages, slotKey } from "@/lib/domain/tracker";
-import { Card, PageHeader, StatusBadge, Table, Td, input, num, pct, rupiah, cx } from "@/components/ui";
+import { Card, PageHeader, StatusBadge, Table, Td, input, num, pct, rupiah, cx, chip, chipRow, btn } from "@/components/ui";
+import { AutoForm } from "@/components/auto-form";
 import { Form, Submit } from "@/components/form";
 import { addDays, fmtDateTime, todayWib } from "@/lib/time";
 import { ReportBadges } from "./_view";
@@ -51,14 +52,14 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-4">
       <PageHeader title="Tracker & verifikasi" desc="Hanya laporan berstatus diverifikasi yang masuk dashboard, leaderboard, dan perhitungan bayar." />
-      <div className="flex flex-wrap gap-1 border-b border-slate-200">
+      <div className={chipRow}>
         {TABS.map((t) => (
-          <Link prefetch={false} key={t.key} href={`/tracker?${qs({ tab: t.key })}`} className={cx("rounded-t-lg px-3 py-2 text-sm", tab === t.key ? "border border-b-white border-slate-200 bg-white font-medium text-link" : "text-slate-600 hover:text-slate-900")}>
+          <Link prefetch={false} key={t.key} href={`/tracker?${qs({ tab: t.key })}`} aria-current={tab === t.key ? "page" : undefined} className={chip(tab === t.key)}>
             {t.label}{t.key === "antrian" && counts.antrian ? ` (${counts.antrian})` : ""}
           </Link>
         ))}
       </div>
-      <form className="flex flex-wrap items-end gap-2 text-sm">
+      <AutoForm action="/tracker" className="grid grid-cols-2 gap-2 text-sm sm:flex sm:flex-wrap sm:items-end">
         <input type="hidden" name="tab" value={tab} />
         <label>Brand
           <select name="brand" defaultValue={brand} className={input}>
@@ -72,8 +73,8 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
             <label>Sampai<input type="date" name="to" defaultValue={to} className={input} /></label>
           </>
         )}
-        <button className="rounded-lg border border-slate-300 bg-white px-3 py-2">Terapkan</button>
-      </form>
+        <noscript><button className={btn.secondary}>Terapkan</button></noscript>
+      </AutoForm>
 
       {(tab === "antrian" || tab === "semua") && (
         <Card>
