@@ -62,11 +62,14 @@ export function PlatformChip({ nama }: { nama: string }) {
 }
 
 /** Avatar inisial: identitas orang. */
-export function Avatar({ nama, size = "sm", seed }: { nama: string; size?: "sm" | "md"; seed?: string }) {
+export function Avatar({ nama, size = "sm", seed, foto }: { nama: string; size?: "sm" | "md" | "lg"; seed?: string; foto?: string }) {
+  const dimFoto = size === "lg" ? "h-20 w-20" : size === "md" ? "h-8 w-8" : "h-5 w-5";
+  // eslint-disable-next-line @next/next/no-img-element
+  if (foto) return <img src={foto} alt="" className={"shrink-0 rounded-full object-cover " + dimFoto} />;
   const ini = nama.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
   let h = 0;
   for (const c of seed ?? nama) h = (h * 31 + c.charCodeAt(0)) % 360;
-  const dim = size === "md" ? "h-8 w-8 text-xs" : "h-5 w-5 text-[9px]";
+  const dim = size === "lg" ? "h-20 w-20 text-2xl" : size === "md" ? "h-8 w-8 text-xs" : "h-5 w-5 text-[9px]";
   return (
     <span className={"inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white " + dim} style={{ backgroundColor: `hsl(${h} 55% 45%)` }} aria-hidden>
       {ini}
@@ -106,7 +109,21 @@ export function ChipOrang({
       <span className="truncate">{nama}</span>
       {porsi ? <span className="font-normal opacity-80">({porsi.toLocaleString("id-ID")}j)</span> : null}
       {bentrok ? <AlertTriangle className="h-3 w-3 shrink-0 text-rose-600" aria-label="Bentrok" /> : null}
-      {baru ? <span className="rounded bg-indigo-600 px-1 text-[9px] font-bold uppercase text-white" aria-label="Baru setelah terbit">baru</span> : null}
+      {baru ? <span className="rounded bg-primary px-1 text-[9px] font-bold uppercase text-on-primary" aria-label="Baru setelah terbit">baru</span> : null}
+    </span>
+  );
+}
+
+/** Label platform pendek (Brief UI/UX 5): TT TikTok Shop hitam, SP Shopee oranye. Platform bukan warna blok. */
+export function PlatformTag({ nama, kode }: { nama: string; kode?: string }) {
+  const k = (kode || nama).toLowerCase();
+  const tt = k.includes("tiktok");
+  const sp = k.includes("shopee");
+  const label = tt ? "TT" : sp ? "SP" : nama.slice(0, 2).toUpperCase();
+  return (
+    <span title={nama} className={"inline-flex items-center rounded px-1 text-[10px] font-bold leading-4 text-white " + (tt ? "bg-slate-900" : sp ? "bg-orange-600" : "bg-slate-500")}>
+      {label}
+      <span className="sr-only"> {nama}</span>
     </span>
   );
 }

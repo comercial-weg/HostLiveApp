@@ -161,9 +161,9 @@ export default async function FeeSaya() {
               <Td><StatusBadge status={h.status} /></Td>
               <Td>
                 {h.tanggalBayar ? fmtDate(h.tanggalBayar) : "-"}
-                {h.proofUrl && !opOnly && <div><a className="text-xs text-indigo-700 underline" href={h.proofUrl} target="_blank">bukti transfer</a></div>}
+                {h.proofUrl && !opOnly && <div><a className="text-xs text-link underline" href={h.proofUrl} target="_blank">bukti transfer</a></div>}
               </Td>
-              <Td><a className="text-xs text-indigo-700 hover:underline" href={`/api/payment/slip/${h.p.id}/${u.id}`} target="_blank">Slip PDF</a></Td>
+              <Td><a className="text-xs text-link hover:underline" href={`/api/payment/slip/${h.p.id}/${u.id}`} target="_blank">Slip PDF</a></Td>
             </tr>
           ))}
         </Table>
@@ -186,7 +186,7 @@ export default async function FeeSaya() {
           </Alert>
         ) : (
           <details className="mt-3">
-            <summary className="cursor-pointer text-sm text-indigo-700">Ajukan perubahan rekening</summary>
+            <summary className="cursor-pointer text-sm text-link">Ajukan perubahan rekening</summary>
             <Form action={rekeningAction} className="mt-3 grid gap-3 sm:grid-cols-2" resetOnSuccess>
               <Field label="Bank"><input name="bank" className={input} required /></Field>
               <Field label="Nomor rekening"><input name="no_rekening" className={input} required inputMode="numeric" /></Field>
@@ -198,7 +198,7 @@ export default async function FeeSaya() {
           </details>
         )}
       </Card>
-      <p className="text-xs text-slate-500">Butuh koreksi lain? Lihat <Link prefetch={false} href="/penyesuaian" className="text-indigo-700 underline">Catatan manual</Link>.</p>
+      <p className="text-xs text-slate-500">Butuh koreksi lain? Lihat <Link prefetch={false} href="/penyesuaian" className="text-link underline">Catatan manual</Link>.</p>
     </div>
   );
 }
@@ -206,7 +206,7 @@ export default async function FeeSaya() {
 function ObjectForm({ assignmentId }: { assignmentId: string }) {
   return (
     <details>
-      <summary className="cursor-pointer text-xs text-indigo-700">Ajukan keberatan</summary>
+      <summary className="cursor-pointer text-xs text-link">Ajukan keberatan</summary>
       <Form action={objectAction} className="mt-2 w-64 space-y-2" resetOnSuccess>
         <input type="hidden" name="assignment_id" value={assignmentId} />
         <textarea name="alasan" className={input} rows={2} placeholder="Contoh: saya live sampai 15.00 tapi tercatat pulang 14.30" required />

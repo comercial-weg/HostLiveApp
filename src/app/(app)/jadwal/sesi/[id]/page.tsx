@@ -11,7 +11,7 @@ import { fmtDateTime, wibParts } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, StatusBadge, Table, Td, btn, input, num } from "@/components/ui";
 import { ActionButton, Form, Submit } from "@/components/form";
 import {
-  approveEmptyAction, assignAction, cancelSessionAction, decisionAction, exceptAction, offerAction, porsiAction, unassignAction,
+  approveEmptyAction, assignAction, cancelSessionAction, decisionAction, editTimeAction, exceptAction, offerAction, porsiAction, replaceAction, unassignAction,
 } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -76,7 +76,7 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
             <div className="flex flex-wrap items-center gap-1">
               <IconLabel icon={Ikon.dokumen}>Laporan sesi:</IconLabel>
               {report ? <StatusBadge status={report.status} /> : <span className="text-slate-500">belum diisi</span>}
-              {report && canTracker && <Link prefetch={false} className="text-xs text-indigo-700 underline" href={`/tracker/${s.id}`}>buka laporan</Link>}
+              {report && canTracker && <Link prefetch={false} className="text-xs text-link underline" href={`/tracker/${s.id}`}>buka laporan</Link>}
             </div>
             {s.keputusan_slot_kosong && (
               <div className="rounded-lg bg-slate-50 p-2 text-xs">
@@ -101,7 +101,7 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
               const hasLogs = logs.some((l) => l.assignment_id === a.id && l.aktif);
               return (
                 <tr key={a.id} className={isActiveAssignment(a) ? "" : "opacity-50"}>
-                  <Td className="font-medium"><Orang nama={L.userName(a.user_id)} /></Td>
+                  <Td className="font-medium"><Link prefetch={false} href={`/orang/${a.user_id}`} className="hover:underline"><Orang nama={L.userName(a.user_id)} /></Link></Td>
                   <Td><IconLabel icon={a.peran === "host" ? Ikon.host : Ikon.op}>{a.peran.toUpperCase()}</IconLabel></Td>
                   <Td>
                     {canManage && isActiveAssignment(a) && a.peran === "host" && multiHost ? (
@@ -146,6 +146,52 @@ export default async function SesiJadwalPage({ params }: { params: Promise<{ id:
           </Table>
         </Card>
       </div>
+
+      {canManage && (
+        <Card title="Edit jadwal: jam dan orang" className="mt-4">
+          <p className="mb-3 text-xs text-slate-500">Bisa dipakai juga setelah jadwal terbit. Wajib alasan; perubahan tercatat di log audit dan diberitahukan ke orang yang terdampak. Bentrok ditolak; dampak ke fee/lembur ditampilkan sebelum disimpan.{week?.status === "terbit" ? " Jadwal minggu ini sudah terbit." : ""}</p>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Form action={editTimeAction} className="space-y-2 rounded-xl border border-slate-200 p-3">
+              <input type="hidden" name="session_id" value={s.id} />
+              <div className="text-sm font-semibold">Ubah jam sesi</div>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Mulai"><input type="time" name="mulai" required defaultValue={wibParts(s.mulai_at).time} className={input} /></Field>
+                <Field label="Selesai" hint="Lebih kecil dari mulai = hari berikutnya"><input type="time" name="selesai" required defaultValue={wibParts(s.selesai_at).time} className={input} /></Field>
+              </div>
+              <Field label="Alasan perubahan"><input name="alasan" required className={input} placeholder="mis. Payday diperpanjang brand" /></Field>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="konfirmasi" value="1" className="h-4 w-4 accent-link" /> Saya sudah memeriksa dampaknya</label>
+              <Submit>Simpan jam</Submit>
+            </Form>
+            <div className="space-y-3">
+              {active.map((a) => {
+                const cands = (a.peran === "op" ? opCands : hostCands).filter((c) => c.userId !== a.user_id);
+                const hasLogs = logs.some((l) => l.assignment_id === a.id && l.aktif);
+                return (
+                  <Form key={a.id} action={replaceAction} className="space-y-2 rounded-xl border border-slate-200 p-3">
+                    <input type="hidden" name="id" value={a.id} />
+                    <div className="text-sm font-semibold">Ganti {a.peran.toUpperCase()}: {L.userName(a.user_id)}</div>
+                    {hasLogs ? <p className="text-xs text-slate-500">Sudah absen; tidak bisa diganti. Gunakan catatan manual.</p> : (
+                      <>
+                        <select name="user_id" required defaultValue="" className={input}>
+                          <option value="" disabled>— Pilih pengganti —</option>
+                          {cands.map((c) => (
+                            <option key={c.userId} value={c.userId} disabled={c.errors.length > 0}>
+                              {c.nama} · {c.status_kerja} · {num(c.jamMinggu, 1)} jam{c.warnings.length ? ` · ⚠${c.warnings.length}` : ""}{c.errors.length ? ` · ✖ ${c.errors[0]}` : ""}
+                            </option>
+                          ))}
+                        </select>
+                        <input name="alasan" required className={input} placeholder="Alasan penggantian" />
+                        <Submit kind="secondary">Ganti</Submit>
+                      </>
+                    )}
+                  </Form>
+                );
+              })}
+              {!active.length && <p className="text-sm text-slate-500">Belum ada orang yang ditugaskan.</p>}
+            </div>
+          </div>
+        </Card>
+      )}
 
       {canManage && (needHost || needOp) && (
         <div className="mt-4 grid gap-4 lg:grid-cols-2">

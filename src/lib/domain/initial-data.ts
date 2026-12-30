@@ -17,9 +17,9 @@ import { RoleCode } from "../rbac";
 type Person = { nama: string; roles: RoleCode[]; brands: "semua" | string[]; profil?: { jenis: "host" | "op"; status_kerja: "inhouse" | "freelance" }; jabatan?: string };
 
 const BRANDS = [
-  { nama: "Heylocal", kategori: "fashion muslim", mode_kepatuhan: "umum" },
-  { nama: "Boonaboo", kategori: "mom & baby", mode_kepatuhan: "alkes" },
-  { nama: "Heymale", kategori: "menswear", mode_kepatuhan: "umum" },
+  { nama: "Heylocal", kategori: "womenswear", mode_kepatuhan: "" },
+  { nama: "Boonaboo", kategori: "womenswear", mode_kepatuhan: "" },
+  { nama: "Heymale", kategori: "menswear", mode_kepatuhan: "" },
 ];
 
 const PLATFORMS = [
@@ -66,8 +66,12 @@ const SIGN_MEMO: [number, string, string, string][] = [
 ];
 
 /** Tarif berlaku saat ini (PRD M8, "Komponen yang dihitung"). */
-const RATES: { peran: string; status_kerja: string; jenis_jam: string; satuan: string; nilai: number }[] = [
+const RATES: { peran: string; status_kerja: string; jenis_jam: string; satuan: string; nilai: number; tier?: string }[] = [
   { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 75000 },
+  // Revisi #19: tier fee host freelance (tanpa tier = tarif di atas).
+  { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 75000, tier: "1" },
+  { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 60000, tier: "2" },
+  { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 50000, tier: "3" },
   { peran: "op", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 40000 },
   ...(["host", "op"] as const).flatMap((peran) => [
     { peran, status_kerja: "inhouse", jenis_jam: "lembur_reguler", satuan: "jam", nilai: 30000 },
@@ -188,8 +192,8 @@ export async function loadInitialData(actor: Actor): Promise<InitialDataResult> 
 
   // Tarif
   const rates0 = await all("rate_cards", { fresh: true });
-  const newRates = RATES.filter((r) => !rates0.some((x) => x.peran === r.peran && x.status_kerja === r.status_kerja && x.jenis_jam === r.jenis_jam && !x.brand_id));
-  add("tarif", (await insertMany("rate_cards", newRates.map((r) => ({ ...r, brand_id: "", berlaku_mulai: "2026-01-01", berlaku_sampai: "" })), actor)).length);
+  const newRates = RATES.filter((r) => !rates0.some((x) => x.peran === r.peran && x.status_kerja === r.status_kerja && x.jenis_jam === r.jenis_jam && !x.brand_id && (x.tier ?? "") === (r.tier ?? "")));
+  add("tarif", (await insertMany("rate_cards", newRates.map((r) => ({ ...r, tier: r.tier ?? "", brand_id: "", berlaku_mulai: "2026-01-01", berlaku_sampai: "" })), actor)).length);
 
   // Penandatangan
   const sig0 = await all("signatories", { fresh: true });

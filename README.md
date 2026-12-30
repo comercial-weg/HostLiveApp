@@ -27,6 +27,36 @@ Web app (PWA, nyaman di HP) untuk mengelola host dan OP live: jadwal, absensi fo
 - Sesi multi-host: porsi jam per host diisi di detail slot (mis. Cella 2 jam + April 1 jam) dan tampil di tabel. Porsi ini catatan jadwal; perhitungan fee tetap dari absensi.
 - Kolom baru (ditambah di akhir tab): `slot_templates.skema`, `slot_templates.hari_event`, `session_assignments.porsi_jam`. Jalankan setup lagi, atau biarkan driver melebarkan tab otomatis.
 
+### Master data & tier fee (revisi poin 16–19)
+- Kategori brand hanya **Womenswear** dan **Menswear**; mode kepatuhan alkes dihapus. Data lama dipindahkan otomatis saat *Data Master → Perbarui struktur* (atau `/setup`): kategori selain menswear → womenswear (Boonaboo), mode kepatuhan dikosongkan.
+- **Tier fee host freelance**: riwayat tier per akun di halaman akun (*Data Master → Akun*), dengan tanggal berlaku. Nilai per jam tiap tier ada di *Rate card* (kolom *Tier*; bawaan Tier 1 Rp75.000, Tier 2 Rp60.000, Tier 3 Rp50.000 lewat *Muat data awal*). Fee sesi memakai tier yang berlaku pada tanggal sesi; akun tanpa tier memakai tarif "Semua tier".
+- Halaman akun punya unggah **foto profil**. Template impor akun bertambah kolom `foto_profil` (tautan), `kontrak_jenis`, `kontrak_mulai`, `kontrak_selesai`, `tier_fee`, `tier_berlaku`.
+- Kolom/tab baru: `rate_cards.tier` (di akhir tab) dan tab `worker_tiers`.
+
+### Fondasi UI/UX (Brief UI/UX v2: tema, navigasi per peran, status sesi)
+- **Tema pilihan pengguna**: Standar (ungu), Pink pastel, Biru pastel, Monokrom. HP: *Profil → Tampilan*; laptop: tautan *Tampilan* di bawah sidebar. Warna ditulis sebagai variabel CSS per `data-theme` di `src/app/globals.css` (token `bg-primary`, `text-on-primary`, `text-link`, `bg-soft`, …); jangan menulis kode warna di komponen. Pilihan disimpan di akun (`users.tema`) dan cookie perangkat (`hl_tema`) supaya warna benar sejak halaman pertama. Warna status tidak ikut tema; PDF/Excel/cetak tidak terpengaruh.
+- **Navigasi per peran** (`src/lib/nav.ts`): bar bawah HP maksimal 5 menu sesuai peran utama (Host: Hari Saya · Jadwal · Pengajuan · Fee · Profil; OP: … Laporan …; Koordinator: Beranda · Jadwal · Verifikasi · Approval · Lainnya; dst.). "Lainnya" membuka menu lengkap dari bawah. 768–1023 px memakai sidebar ikon, ≥ 1024 px sidebar penuh.
+- **Beranda pengelola**: "Perlu tindakan" diurutkan menurut tenggat (item bernilai nol tidak tampil, tiap item satu tombol) dan "Studio sekarang"; diperbarui otomatis tiap menit. Daftarnya dari `src/lib/domain/queue.ts`, juga dipakai *Pusat approval* (`/approval`).
+- **Status sesi** (`src/lib/domain/session-status.ts`): Terjadwal → Absen dibuka → Belum hadir (10 menit sebelum mulai s.d. absen masuk) → Hadir → Live → Selesai → Menunggu laporan → Menunggu verifikasi → Terverifikasi. *Live* hanya menyala setelah host absen masuk.
+- Kolom baru: `users.tema` (di akhir tab).
+
+### Layar HP Host/OP (Brief UI/UX M1–M6, revisi poin 13–15)
+- **Hari Saya** (`/` untuk Host/OP): strip minggu, kartu sesi berikutnya (jam, brand, platform, studio, pasangan) dengan satu tombol utama sesuai tahap, lalu urutan sesi hari ini dan besok. Aturan absen dihitung sekali di `src/lib/domain/my-sessions.ts` dan dipakai juga oleh *Sesi & Absen* dan layar live.
+- **Layar live** (`/sesi/live/[assignment]`): latar gelap, cincin sisa waktu memakai jam server, tombol absen pulang (peringatan bila lebih awal dari `toleransi_pulang_awal_menit`), kendala, checklist, laporan.
+- **Checklist** dengan progres "x dari y selesai"; kendala langsung dikirim ke Koordinator (seperti sebelumnya).
+- **Laporan tiga langkah**: angka utama → bukti dan produk → periksa dan kirim (ringkasan, AOV otomatis, field wajib yang kosong). Isian juga disimpan di perangkat setiap berubah dan bisa dilanjutkan setelah aplikasi tertutup.
+- **Pengajuan**: kartu jenis dengan batas waktunya dan status terakhir (Diajukan → Rekan setuju → Koordinator).
+- **Jadwal personal (poin 13)**: *Jadwal Saya* menampilkan tabel mingguan seperti tabel Koordinator; sel milik pengguna bertanda "Saya", pasangan tugas tetap bernama, sel orang lain ditulis "Terisi" (nama disamarkan di server). Di HP tetap ada daftar per hari dengan nama pasangan.
+- **Detail orang (poin 14)** `/orang/[id]`: foto, nama, peran, status kerja, brand, status akun, masa kontrak (penanda ≤ 30 hari), tier untuk pengelola. Rekening, kontak darurat, dan tanggal lahir hanya Super Admin/HR. Host/OP hanya bisa membuka rekan yang bertugas bersamanya. Nama di detail slot jadwal, Hari Saya, dan Jadwal Saya bisa diklik.
+- **Lembur & transport Payday (poin 15)** `/pengajuan/payday`: Host in-house dan OP memilih sesi Payday/Twindate atau midnight sale yang sudah dijalani (45 hari terakhir). Disimpan sebagai catatan manual jenis `lembur_payday` / `transport_payday`, jadi alur setuju/tolak, log audit, dan masuk hitungan fee mengikuti catatan manual. Lembur = jam di luar jadwal (jam additional dalam jadwal sudah otomatis), wajib bukti, dihargai tarif lembur additional → lembur reguler → reguler. Transport tidak bisa diajukan bila tanggalnya sudah dapat transport otomatis kampanye, dan tetap maksimal satu per orang per hari.
+
+### Alat Koordinator (Brief UI/UX F6–F9, revisi poin 20)
+- **Kalender jadwal** (`/jadwal`, laptop/tablet): panel host di kiri dengan jam terpakai/batas minggu ini dan status kosong/sibuk/izin (bertulisan, bukan hanya warna). Tarik nama ke slot yang masih butuh host, atau centang beberapa slot lalu tugaskan satu host sekaligus; setiap slot dicek aturan seperti biasa dan yang bentrok ditolak dengan alasan. Di HP tetap: ketuk slot lalu pilih host.
+- **Edit jadwal setelah terbit (poin 20)** di detail slot: ubah jam mulai–selesai dan ganti Host/OP, wajib alasan. Bentrok ditolak; jeda/batas jam dan dampak fee/lembur (durasi, jam additional in-house) ditampilkan dan harus dikonfirmasi sebelum disimpan. Tercatat di log audit (`ubah jam: …`, `diganti: …`) dan diberitahukan ke orang lama, orang baru, dan pasangan. Orang yang sudah absen tidak bisa diganti. Performa dan leaderboard mengikuti penugasan hasil edit.
+- **Pusat approval** (`/approval`): kartu jadwal, izin/libur, tukar shift, catatan manual (termasuk klaim Payday), dan pembayaran; Setujui/Tolak di kartu memakai fungsi domain yang sama (status, notifikasi, audit). Tolak wajib alasan, dan alasannya dikirim ke pengaju. Pembayaran selalu membuka rincian dokumen dulu.
+- **Verifikasi absensi**: setujui massal melewati baris bermasalah (terlambat, luar lokasi, pulang awal, tutup otomatis, manual yang belum disetujui, atau HP berbeda); baris itu disetujui satu per satu.
+- **Notifikasi** permintaan izin dan tukar shift untuk penyetuju membuka Pusat approval langsung.
+
 M1 Rekrutmen, M2 Onboarding, dan M7 Knowledge base (fase 2–3) sudah punya tabel di skema, tetapi belum punya layar.
 
 ## Menjalankan lokal (tanpa Google)
@@ -70,6 +100,12 @@ Buka http://localhost:3000 dan login dengan akun demo, misalnya `admin@demo.loca
    - Vercel Hobby hanya mengizinkan cron harian, jadi `vercel.json` hanya menjalankannya sekali sehari pukul 03.00 WIB sebagai cadangan.
    - Untuk tiap 10 menit, buat job gratis di cron-job.org dengan URL `https://<alamat-app>/api/cron?token=<CRON_SECRET>` dan jadwal setiap 10 menit. Di Vercel Pro, cukup ubah jadwal di `vercel.json` menjadi `*/10 * * * *`.
 
+
+### Dashboard, impor Seller Center, leaderboard (revisi poin 11–12, Brief UI/UX F10–F11)
+- **Dashboard**: empat angka utama (GMV, GMV per jam, jam live, konversi) dengan pembanding dalam kata ("Naik 12% dari periode lalu"), lalu lima tab yang memuat semua blok lama: Ringkasan (23 KPI poin 11.1 dengan definisi di tooltip, breakdown per hari dengan metrik pilihan, corong, tren), Jam dan slot (heatmap total GMV, penonton, GMV/jam; peringkat dan efisiensi slot; slot kosong), Host dan OP (host leaderboard: sesi, GMV, GMV/sesi, CO rate, CTR, ATV; tabel kedisiplinan), Kampanye dan iklan, Biaya (tidak tampil untuk host/OP). Filter utama periode, brand, platform; host, hari, slot jam, dan jenis live (hari biasa, Payday, Twindate, ...) di "Filter lain". Filter langsung berlaku dan tersimpan di URL. Rumus angka lama tidak berubah.
+- **Data belum lengkap**: sesi selesai tanpa laporan terverifikasi ditampilkan sebagai "belum lengkap" dengan tautan ke Verifikasi/Impor, bukan angka nol.
+- **Impor Seller Center** (`/dashboard/impor`, Super Admin/Koordinator/Manager): unggah export TikTok/Shopee (.xlsx/.csv), pratinjau hasil pencocokan per sesi (platform + brand + jam mulai, toleransi `impor_toleransi_menit`): valid, selisih, baru, tidak cocok, ganda. Saat diterapkan, angka file menjadi acuan final (tercatat di log audit), dan sesi tanpa laporan mendapat laporan terverifikasi dari file. Nama kolom tambahan diatur di Pengaturan → Impor Seller Center (`pemetaan_impor_seller_center`) tanpa ubah kode.
+- **Leaderboard**: kartu di HP, tabel di laptop. Bobot skor tampil di halaman dan diatur di Pengaturan; komponen host opsional `kehadiran_jadwal` dan `laporan_lengkap` (bawaan 0, skor lama tidak berubah). Kolom kinerja (GMV, GMV/jam, GMV/sesi, CTR, CO rate, ATV) dan kedisiplinan (jam hadir dari absensi, kehadiran vs jadwal, terlambat, tidak hadir). Syarat lencana dijelaskan. Bila belum ada laporan terverifikasi, halaman menjelaskan sebabnya. Satu sumber data dengan dashboard (`personStats`).
 ### Aturan mengubah struktur sheet
 
 - Header baris 1 dikelola aplikasi. **Jangan mengganti nama, mengubah urutan, atau menghapus kolom.** Kolom baru hanya boleh ditambah di akhir lewat `src/lib/db/schema.ts`, lalu jalankan setup lagi.

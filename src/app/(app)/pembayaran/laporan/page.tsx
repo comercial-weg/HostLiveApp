@@ -94,7 +94,7 @@ export default async function LaporanPembayaran({ searchParams }: { searchParams
           <Table head={["Nomor", "Periode", "Brand", "Jenis", "Total", "Status", "Tanggal bayar"]} empty={!reqs.length}>
             {reqs.map(({ r, p }) => (
               <tr key={r.id}>
-                <Td><Link prefetch={false} href={`/pembayaran/${p.id}#req-${r.id}`} className="text-indigo-700 hover:underline">{r.nomor_dokumen}{r.revisi ? ` rev.${r.revisi}` : ""}</Link></Td>
+                <Td><Link prefetch={false} href={`/pembayaran/${p.id}#req-${r.id}`} className="text-link hover:underline">{r.nomor_dokumen}{r.revisi ? ` rev.${r.revisi}` : ""}</Link></Td>
                 <Td>{fmtDate(p.tgl_mulai)}–{fmtDate(p.tgl_selesai)}</Td>
                 <Td>{ctx.L.brandName(r.brand_id)}</Td>
                 <Td>{REQ_JENIS_LABEL[r.jenis] ?? r.jenis}</Td>
@@ -111,7 +111,7 @@ export default async function LaporanPembayaran({ searchParams }: { searchParams
           <ul className="space-y-1 text-sm">
             {lemburPeriods.map((p) => (
               <li key={p.id}>
-                <a className="text-indigo-700 hover:underline" href={`/api/payment/lembur/${p.id}`} target="_blank">PDF rekap lembur {fmtDate(p.tgl_mulai)}–{fmtDate(p.tgl_selesai)}</a>
+                <a className="text-link hover:underline" href={`/api/payment/lembur/${p.id}`} target="_blank">PDF rekap lembur {fmtDate(p.tgl_mulai)}–{fmtDate(p.tgl_selesai)}</a>
               </li>
             ))}
           </ul>

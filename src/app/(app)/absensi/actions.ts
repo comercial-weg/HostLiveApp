@@ -22,9 +22,9 @@ export const approveManyAction = safe(async (_p: ActionResult | null, fd: FormDa
   const u = await verifier();
   const ids = fd.getAll("ids").map(String).filter(Boolean);
   if (!ids.length) return { ok: false, error: "Pilih minimal satu penugasan." };
-  const r = await approveAttendance(ids, await actorOf(u));
+  const r = await approveAttendance(ids, await actorOf(u), { massal: ids.length > 1 });
   revalidatePath("/absensi");
-  return { ok: true, message: `${r.done} disetujui.${r.skipped ? ` ${r.skipped} dilewati (absen belum lengkap).` : ""}` };
+  return { ok: true, message: `${r.done} disetujui.${r.skipped ? ` ${r.skipped} dilewati (absen belum lengkap).` : ""}${r.problem ? ` ${r.problem} bermasalah tidak ikut disetujui massal; buka dan setujui satu per satu.` : ""}` };
 });
 
 export const rejectLogAction = safe(async (_p: ActionResult | null, fd: FormData) => {

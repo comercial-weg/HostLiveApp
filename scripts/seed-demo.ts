@@ -28,9 +28,9 @@ async function main() {
   const roleId = (c: RoleCode) => roles.find((r) => r.kode === c)!.id;
 
   const [heylocal, boonaboo, heymale] = await insertMany("brands", [
-    { nama: "Heylocal", kategori: "fashion muslim", mode_kepatuhan: "umum", aktif: true },
-    { nama: "Boonaboo", kategori: "mom & baby", mode_kepatuhan: "alkes", aktif: true },
-    { nama: "Heymale", kategori: "menswear", mode_kepatuhan: "umum", aktif: true },
+    { nama: "Heylocal", kategori: "womenswear", mode_kepatuhan: "", aktif: true },
+    { nama: "Boonaboo", kategori: "womenswear", mode_kepatuhan: "", aktif: true },
+    { nama: "Heymale", kategori: "menswear", mode_kepatuhan: "", aktif: true },
   ], null);
   const [tiktok, shopee] = await insertMany("platforms", [
     { nama: "TikTok Shop", kode: "tiktok", aturan_khusus: "Dilarang mirroring dan suara AI", aktif: true },
@@ -69,6 +69,7 @@ async function main() {
 
   await insertMany("rate_cards", [
     { peran: "host", status_kerja: "freelance", brand_id: "", jenis_jam: "reguler", satuan: "jam", nilai: 75000, berlaku_mulai: "2026-01-01", berlaku_sampai: "" },
+    ...([["1", 75000], ["2", 60000], ["3", 50000]] as const).map(([tier, nilai]) => ({ peran: "host", status_kerja: "freelance", brand_id: "", jenis_jam: "reguler", satuan: "jam", nilai, tier, berlaku_mulai: "2026-01-01", berlaku_sampai: "" })),
     { peran: "op", status_kerja: "freelance", brand_id: "", jenis_jam: "reguler", satuan: "jam", nilai: 40000, berlaku_mulai: "2026-01-01", berlaku_sampai: "" },
     { peran: "host", status_kerja: "inhouse", brand_id: "", jenis_jam: "lembur_reguler", satuan: "jam", nilai: 30000, berlaku_mulai: "2026-01-01", berlaku_sampai: "" },
     { peran: "op", status_kerja: "inhouse", brand_id: "", jenis_jam: "lembur_reguler", satuan: "jam", nilai: 30000, berlaku_mulai: "2026-01-01", berlaku_sampai: "" },

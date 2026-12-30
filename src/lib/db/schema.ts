@@ -28,6 +28,8 @@ export const TABLES = {
   users: {
     nama_lengkap: "s", nama_panggilan: "s", no_wa: "s", email: "s",
     password_hash: "s", status: "s", last_login: "t",
+    // Brief UI/UX 5C: tema pilihan pengguna (standar/pink/biru/mono), tersimpan di akun.
+    tema: "s",
   },
   roles: { kode: "s", nama: "s" },
   user_roles: { user_id: "s", role_id: "s" },
@@ -176,7 +178,11 @@ export const TABLES = {
   rate_cards: {
     peran: "s", status_kerja: "s", brand_id: "s", jenis_jam: "s", satuan: "s",
     nilai: "n", berlaku_mulai: "s", berlaku_sampai: "s",
+    // Revisi #19: "" = semua tier; "1"/"2"/"3" = tier fee host freelance.
+    tier: "s",
   },
+  // Revisi #19: riwayat tier fee host freelance per akun (yang berlaku = berlaku_mulai terbaru ≤ tanggal sesi).
+  worker_tiers: { user_id: "s", tier: "s", berlaku_mulai: "s", catatan: "s" },
   payment_periods: {
     jenis: "s", tgl_mulai: "s", tgl_selesai: "s", cutoff_at: "t", status: "s",
   },

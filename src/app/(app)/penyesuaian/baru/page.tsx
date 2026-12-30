@@ -5,7 +5,7 @@ import { addDays, fmtDate, fmtRange, todayWib } from "@/lib/time";
 import { Alert, Card, Field, PageHeader, btn, input } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { loadLookups } from "@/lib/domain/common";
-import { JENIS_ADJ, JenisAdj, KOREKSI_FIELDS } from "@/lib/domain/adjustment";
+import { JENIS_ADJ, JENIS_PAYDAY, JenisAdj, KOREKSI_FIELDS } from "@/lib/domain/adjustment";
 import { createAdjAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -83,7 +83,7 @@ export default async function BaruPage({ searchParams }: { searchParams: Promise
             <Field label="Jenis">
               <select name="jenis" defaultValue={jenis} className={input}>
                 <option value="">— pilih —</option>
-                {Object.entries(JENIS_ADJ).filter(([k]) => k !== "ubah_rekening").map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                {Object.entries(JENIS_ADJ).filter(([k]) => k !== "ubah_rekening" && !JENIS_PAYDAY.has(k)).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               </select>
             </Field>
             <button className={btn.secondary}>Lanjut</button>

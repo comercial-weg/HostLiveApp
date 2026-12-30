@@ -36,7 +36,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
             return (
               <li key={n.id} className={cx("flex items-start justify-between gap-3 py-3", isUnread && "")}>
                 <div className="flex gap-3">
-                  <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", isUnread ? "bg-indigo-600" : "bg-transparent")} />
+                  <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", isUnread ? "bg-primary" : "bg-transparent")} />
                   <div>
                     <div className={cx("text-sm", isUnread ? "font-semibold" : "text-slate-700")}>{n.judul}</div>
                     {n.isi && <div className="mt-0.5 text-sm text-slate-600">{n.isi}</div>}

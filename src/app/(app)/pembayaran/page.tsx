@@ -62,7 +62,7 @@ export default async function PembayaranPage() {
                 <Td>{REQ_JENIS_LABEL[r.jenis] ?? r.jenis}</Td>
                 <Td>{rupiah(r.total)}</Td>
                 <Td>{next?.nama_snapshot} · {next?.jabatan_snapshot}</Td>
-                <Td><Link prefetch={false} className="text-indigo-700 hover:underline" href={`/pembayaran/${r.period_id}#req-${r.id}`}>Buka</Link></Td>
+                <Td><Link prefetch={false} className="text-link hover:underline" href={`/pembayaran/${r.period_id}#req-${r.id}`}>Buka</Link></Td>
               </tr>
             ))}
           </Table>
@@ -78,7 +78,7 @@ export default async function PembayaranPage() {
                 <Td>{ctx.L.brandName(r.brand_id)}</Td>
                 <Td>{REQ_JENIS_LABEL[r.jenis] ?? r.jenis}</Td>
                 <Td>{rupiah(r.total)}</Td>
-                <Td><Link prefetch={false} className="text-indigo-700 hover:underline" href={`/pembayaran/${r.period_id}#req-${r.id}`}>Catat bayar</Link></Td>
+                <Td><Link prefetch={false} className="text-link hover:underline" href={`/pembayaran/${r.period_id}#req-${r.id}`}>Catat bayar</Link></Td>
               </tr>
             ))}
           </Table>
@@ -122,7 +122,7 @@ export default async function PembayaranPage() {
                   ))}
                 </Td>
                 <Td>{rupiah(totalOf(p.id))}</Td>
-                <Td><Link prefetch={false} className="text-indigo-700 hover:underline" href={`/pembayaran/${p.id}`}>Detail</Link></Td>
+                <Td><Link prefetch={false} className="text-link hover:underline" href={`/pembayaran/${p.id}`}>Detail</Link></Td>
               </tr>
             );
           })}

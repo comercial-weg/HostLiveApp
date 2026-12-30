@@ -5,7 +5,7 @@ import {
   Actor, Row, RuleError, all, find, findOrThrow, insert, insertMany, serialize, update, updateWhere, where,
 } from "../db";
 import { getSettings, parseRange } from "../settings";
-import { addDays, mondayOf, sessionRange, todayWib, wibParts, fmtDate } from "../time";
+import { addDays, mondayOf, sessionRange, todayWib, wibParts, fmtDate, fmtRange } from "../time";
 import { notify, usersWithRole } from "../notify";
 import { Lookups, loadLookups, overlaps, sessionLabel, sessionMinutes, workerKind } from "./common";
 
@@ -866,15 +866,15 @@ export async function createLeave(
     const s = a ? await find("live_sessions", a.session_id) : undefined;
     if (s && new Date(s.mulai_at).getTime() - Date.now() < 2 * 3_600_000) targets.push(...(await usersWithRole("manager")));
   }
-  await notify(targets, "approval_menunggu", { dokumen: `Pengajuan ${rule.label} dari ${L.userName(userId)} (${fmtDate(mulai)})` }, { link: "/pengajuan" });
+  await notify(targets, "approval_menunggu", { dokumen: `Pengajuan ${rule.label} dari ${L.userName(userId)} (${fmtDate(mulai)})` }, { link: "/approval?jenis=izin" });
   return r;
 }
 
-export async function decideLeave(id: string, approve: boolean, actor: Actor) {
+export async function decideLeave(id: string, approve: boolean, actor: Actor, alasan = "") {
   const r = await findOrThrow("leave_requests", id);
   if (r.status !== "diajukan") throw new RuleError("Pengajuan sudah diputuskan.");
   if (actor?.id === r.user_id) throw new RuleError("Tidak boleh memutuskan pengajuan sendiri.");
-  await update("leave_requests", id, { status: approve ? "disetujui" : "ditolak", approver_id: actor?.id ?? "" }, actor, approve ? "setujui" : "tolak");
+  await update("leave_requests", id, { status: approve ? "disetujui" : "ditolak", approver_id: actor?.id ?? "" }, actor, approve ? "setujui" : alasan.trim() ? `tolak: ${alasan.trim()}` : "tolak");
   const L = await loadLookups();
   const opened: string[] = [];
   if (approve) {
@@ -903,7 +903,7 @@ export async function decideLeave(id: string, approve: boolean, actor: Actor) {
       for (const sid of opened) await offerOpenSlot(sid);
     }
   }
-  await notify([r.user_id], "izin_diputuskan", { jenis: r.jenis, keputusan: approve ? "disetujui" : "ditolak", tanggal: fmtDate(r.tgl_mulai) }, { link: "/pengajuan" });
+  await notify([r.user_id], "izin_diputuskan", { jenis: r.jenis, keputusan: approve ? "disetujui" : alasan.trim() ? `ditolak (alasan: ${alasan.trim()})` : "ditolak", tanggal: fmtDate(r.tgl_mulai) }, { link: "/pengajuan" });
   return { opened: opened.length };
 }
 
@@ -947,17 +947,17 @@ export async function acceptSwap(id: string, userId: string) {
   if (r.to_user_id !== userId) throw new RuleError("Permintaan ini bukan untuk Anda.");
   if (r.status !== "diajukan") throw new RuleError("Permintaan sudah diputuskan.");
   const res = await update("swap_requests", id, { disetujui_rekan_at: new Date().toISOString() }, { id: userId }, "setuju_rekan");
-  await notify(await usersWithRole("koordinator"), "approval_menunggu", { dokumen: "Tukar shift menunggu persetujuan Koordinator" }, { link: "/pengajuan" });
+  await notify(await usersWithRole("koordinator"), "approval_menunggu", { dokumen: "Tukar shift menunggu persetujuan Koordinator" }, { link: "/approval?jenis=tukar" });
   return res;
 }
 
-export async function decideSwap(id: string, approve: boolean, actor: Actor) {
+export async function decideSwap(id: string, approve: boolean, actor: Actor, alasan = "") {
   const r = await findOrThrow("swap_requests", id);
   if (r.status !== "diajukan") throw new RuleError("Permintaan sudah diputuskan.");
   const from = await findOrThrow("session_assignments", r.from_assignment_id);
   if (!approve) {
-    await update("swap_requests", id, { status: "ditolak", approver_id: actor?.id ?? "" }, actor, "tolak");
-    await notify([from.user_id, r.to_user_id], "izin_diputuskan", { jenis: "tukar shift", keputusan: "ditolak", tanggal: "" });
+    await update("swap_requests", id, { status: "ditolak", approver_id: actor?.id ?? "" }, actor, alasan.trim() ? `tolak: ${alasan.trim()}` : "tolak");
+    await notify([from.user_id, r.to_user_id], "izin_diputuskan", { jenis: "tukar shift", keputusan: alasan.trim() ? `ditolak (alasan: ${alasan.trim()})` : "ditolak", tanggal: "" }, { link: "/pengajuan" });
     return;
   }
   if (!r.disetujui_rekan_at) throw new RuleError("Rekan belum menyetujui tukar shift.");
@@ -984,3 +984,102 @@ export async function decideSwap(id: string, approve: boolean, actor: Actor) {
   await notify([from.user_id, r.to_user_id], "izin_diputuskan", { jenis: "tukar shift", keputusan: "disetujui", tanggal: "" }, { link: "/saya/jadwal" });
 }
 
+
+// ── Edit jadwal setelah terbit (Dokumen Revisi poin 20) ───────────────────
+
+/** Menit sebuah rentang yang jatuh di jendela jam (mis. additional 22:00-02:00), per menit WIB. */
+function minutesInWindow(mulai: string, selesai: string, range: [number, number]) {
+  const [a, b] = range;
+  let n = 0;
+  for (let t = new Date(mulai).getTime(); t < new Date(selesai).getTime(); t += 60_000) {
+    const m = minuteOfDay(new Date(t).toISOString());
+    if (a <= b ? m >= a && m < b : m >= a || m < b) n++;
+  }
+  return n;
+}
+
+export type EditImpact = { errors: string[]; warnings: string[]; info: string[] };
+
+/**
+ * Dampak mengubah jam sesi: bentrok orang yang bertugas (ditolak), jeda/batas
+ * jam (peringatan), dan perubahan durasi serta jam additional yang memengaruhi
+ * fee/lembur (info). Dipakai sebelum perubahan disimpan.
+ */
+export async function sessionTimeImpact(sessionId: string, mulai_at: string, selesai_at: string): Promise<EditImpact> {
+  const ctx = await loadCtx(true);
+  const s = ctx.sessions.get(sessionId);
+  if (!s) throw new RuleError("Sesi tidak ditemukan.");
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const info: string[] = [];
+  const dur = (new Date(selesai_at).getTime() - new Date(mulai_at).getTime()) / 60_000;
+  if (!(dur > 0)) errors.push("Jam selesai harus setelah jam mulai.");
+  if (dur > 12 * 60) errors.push("Durasi sesi lebih dari 12 jam.");
+  if (errors.length) return { errors, warnings, info };
+  const next = { ...s, mulai_at, selesai_at };
+  ctx.sessions.set(s.id, next);
+  const active = ctx.assignments.filter((a) => a.session_id === s.id && isActiveAssignment(a));
+  for (const a of active) {
+    const r = checkAssignment(ctx, next, a.user_id, a.peran === "op" ? "op" : "host", new Set([a.id]));
+    errors.push(...r.errors.filter((e) => e.startsWith("Bertabrakan")).map((e) => `${ctx.L.userName(a.user_id)}: ${e}`));
+    warnings.push(...r.warnings.filter((w) => w.aturan !== "sertifikat" && w.aturan !== "kontrak").map((w) => w.pesan));
+  }
+  const oldDur = sessionMinutes(s);
+  if (dur !== oldDur) info.push(`Durasi ${oldDur} → ${dur} menit (${dur > oldDur ? "+" : ""}${dur - oldDur}). Fee freelance per jam mengikuti absensi aktual, perkiraannya ikut berubah.`);
+  const range = parseRange(ctx.settings.jam_additional);
+  const addOld = minutesInWindow(s.mulai_at, s.selesai_at, range);
+  const addNew = minutesInWindow(mulai_at, selesai_at, range);
+  if (addOld !== addNew && active.some((a) => workerKind(a.user_id, ctx.L, a.peran).status_kerja === "inhouse")) {
+    info.push(`Jam additional ${ctx.settings.jam_additional} untuk in-house: ${addOld} → ${addNew} menit (lembur additional ikut berubah).`);
+  }
+  const logs = await where("attendance_logs", (l) => l.aktif && active.some((a) => a.id === l.assignment_id));
+  if (logs.length) warnings.push("Sesi sudah punya absensi; durasi bayar tetap mengikuti absen yang tercatat.");
+  return { errors, warnings, info };
+}
+
+/** Ubah jam mulai–selesai sesi (juga setelah terbit), dengan alasan, audit, dan notifikasi. */
+export async function editSessionTime(sessionId: string, mulai_at: string, selesai_at: string, alasan: string, konfirmasi: boolean, actor: Actor) {
+  if (!alasan.trim()) throw new RuleError("Alasan perubahan wajib diisi.");
+  return serialize("assign", async () => {
+    const s = await findOrThrow("live_sessions", sessionId);
+    if (["selesai", "batal"].includes(s.status)) throw new RuleError("Sesi sudah selesai atau batal.");
+    if (s.mulai_at === mulai_at && s.selesai_at === selesai_at) throw new RuleError("Jam tidak berubah.");
+    const imp = await sessionTimeImpact(sessionId, mulai_at, selesai_at);
+    if (imp.errors.length) throw new RuleError(imp.errors.join("\n"));
+    if (!konfirmasi && (imp.warnings.length || imp.info.length)) {
+      throw new RuleError(["Periksa dampak perubahan:", ...imp.warnings.map((w) => "• " + w), ...imp.info.map((w) => "• " + w), "Centang “Saya sudah memeriksa dampaknya”, lalu simpan lagi."].join("\n"));
+    }
+    const L = await loadLookups();
+    const before = sessionLabel(s, L);
+    const r = await update("live_sessions", s.id, { mulai_at, selesai_at }, actor, `ubah jam: ${alasan.trim()}`);
+    const people = (await where("session_assignments", (a) => a.session_id === s.id, { fresh: true })).filter(isActiveAssignment).map((a) => a.user_id);
+    if (people.length) await notify(people, "jadwal_berubah", { detail: `${before} diubah menjadi ${fmtRange(mulai_at, selesai_at)}. Alasan: ${alasan.trim()}` }, { link: "/saya/jadwal" });
+    return { session: r, impact: imp };
+  });
+}
+
+/** Ganti Host/OP pada slot (juga setelah terbit): orang baru dicek aturan, orang lama jadi "diganti". */
+export async function replaceAssignment(assignmentId: string, newUserId: string, alasan: string, actor: Actor) {
+  if (!alasan.trim()) throw new RuleError("Alasan penggantian wajib diisi.");
+  return serialize("assign", async () => {
+    const a = await findOrThrow("session_assignments", assignmentId);
+    if (!isActiveAssignment(a)) throw new RuleError("Penugasan ini sudah tidak aktif.");
+    if (a.user_id === newUserId) throw new RuleError("Pilih orang yang berbeda.");
+    const logs = await where("attendance_logs", (l) => l.assignment_id === assignmentId && l.aktif);
+    if (logs.length) throw new RuleError("Orang lama sudah absen di sesi ini; tidak bisa diganti. Gunakan absen manual/catatan manual.");
+    const peran = a.peran === "op" ? "op" : "host";
+    const res = await assignUnlocked(a.session_id, newUserId, peran, actor, { alasan: alasan.trim(), exclude: new Set([a.id]) });
+    await update("session_assignments", a.id, { status: "diganti" }, actor, `diganti: ${alasan.trim()}`);
+    const vs = await where("rule_violations", (v) => v.assignment_id === a.id);
+    await updateWhere("rule_violations", vs.map((v) => v.id), () => ({ deleted_at: new Date().toISOString() }), actor, "hapus");
+    const s = await recomputeSessionStatus(a.session_id, actor);
+    if (s) {
+      const L = await loadLookups();
+      const label = sessionLabel(s, L);
+      await notify([a.user_id], "jadwal_berubah", { detail: `Anda digantikan ${L.userName(newUserId)} di ${label}. Alasan: ${alasan.trim()}` }, { link: "/saya/jadwal" });
+      const partners = (await where("session_assignments", (x) => x.session_id === s.id, { fresh: true })).filter((x) => isActiveAssignment(x) && x.user_id !== newUserId).map((x) => x.user_id);
+      if (partners.length) await notify(partners, "jadwal_berubah", { detail: `${peran.toUpperCase()} di ${label} sekarang ${L.userName(newUserId)} (menggantikan ${L.userName(a.user_id)}).` }, { link: "/saya/jadwal" });
+    }
+    return res;
+  });
+}

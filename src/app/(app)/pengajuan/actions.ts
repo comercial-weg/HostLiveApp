@@ -34,7 +34,10 @@ export const cancelLeaveAction = safe(async (_p: ActionResult | null, fd: FormDa
 export const decideLeaveAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser("pengajuan");
   assertCan(u, "pengajuan", "S");
-  const res = await decideLeave(str(fd, "id"), str(fd, "keputusan") === "setuju", await actorOf(u));
+  const setuju = str(fd, "keputusan") === "setuju";
+  if (!setuju && fd.has("alasan") && !str(fd, "alasan")) return { ok: false, error: "Tulis alasan penolakan." };
+  const res = await decideLeave(str(fd, "id"), setuju, await actorOf(u), str(fd, "alasan"));
+  revalidatePath("/approval");
   revalidatePath("/pengajuan");
   return { ok: true, message: res.opened ? `${res.opened} slot dibuka dan ditawarkan ke freelance.` : "Tersimpan." };
 });
@@ -58,7 +61,10 @@ export const acceptSwapAction = safe(async (_p: ActionResult | null, fd: FormDat
 export const decideSwapAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser("pengajuan");
   assertCan(u, "pengajuan", "S");
-  await decideSwap(str(fd, "id"), str(fd, "keputusan") === "setuju", await actorOf(u));
+  const setuju = str(fd, "keputusan") === "setuju";
+  if (!setuju && fd.has("alasan") && !str(fd, "alasan")) return { ok: false, error: "Tulis alasan penolakan." };
+  await decideSwap(str(fd, "id"), setuju, await actorOf(u), str(fd, "alasan"));
+  revalidatePath("/approval");
   revalidatePath("/pengajuan");
   return { ok: true, message: "Tersimpan." };
 });

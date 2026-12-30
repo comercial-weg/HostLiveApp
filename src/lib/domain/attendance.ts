@@ -274,9 +274,18 @@ export async function recordManual(
 }
 
 /** Menyetujui banyak penugasan sekaligus: absensi dianggap terverifikasi. */
-export async function approveAttendance(assignmentIds: string[], actor: Actor) {
+export const STATUS_PERLU_CEK = ["luar_lokasi", "pulang_awal", "otomatis_tutup", "manual", "terlambat"];
+
+/**
+ * `massal`: baris bermasalah (status perlu cek yang belum disetujui, atau HP
+ * berbeda dari yang terdaftar) tidak ikut disetujui (Brief UI/UX F8); baris
+ * itu disetujui satu per satu.
+ */
+export async function approveAttendance(assignmentIds: string[], actor: Actor, opts: { massal?: boolean } = {}) {
   const done: string[] = [];
   const skipped: string[] = [];
+  const problem: string[] = [];
+  const profiles = opts.massal ? await all("worker_profiles") : [];
   for (const id of assignmentIds) {
     const a = await find("session_assignments", id);
     if (!a) continue;
@@ -287,12 +296,20 @@ export async function approveAttendance(assignmentIds: string[], actor: Actor) {
       skipped.push(id);
       continue;
     }
+    if (opts.massal) {
+      const dev = profiles.find((p) => p.user_id === a.user_id)?.device_id_terdaftar;
+      const bad = logs.some((l) => l.status !== "ditolak" && ((STATUS_PERLU_CEK.includes(l.status) && !l.disetujui_oleh) || (!!dev && !!l.device_id && l.device_id !== dev)));
+      if (bad) {
+        problem.push(id);
+        continue;
+      }
+    }
     const belum = logs.filter((l) => !l.disetujui_oleh && l.status !== "ditolak").map((l) => l.id);
     if (belum.length) await updateWhere("attendance_logs", belum, () => ({ disetujui_oleh: actor?.id ?? "" }), actor, "setujui");
     await update("session_assignments", id, { terverifikasi: true }, actor, "verifikasi_absen");
     done.push(id);
   }
-  return { done: done.length, skipped: skipped.length };
+  return { done: done.length, skipped: skipped.length, problem: problem.length };
 }
 
 export async function rejectLog(logId: string, alasan: string, actor: Actor) {

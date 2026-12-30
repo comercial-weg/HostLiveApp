@@ -52,6 +52,7 @@ export const decideAdjAction = safe(async (_p: ActionResult | null, fd: FormData
   const k = str(fd, "keputusan") === "ditolak" ? "ditolak" : "disetujui";
   await decideAdjustment(u, str(fd, "id"), k, str(fd, "catatan"), await actorOf(u));
   revalidatePath(`/penyesuaian/${str(fd, "id")}`);
+  revalidatePath("/approval");
   return { ok: true, message: k === "disetujui" ? "Catatan disetujui." : "Catatan ditolak." };
 });
 

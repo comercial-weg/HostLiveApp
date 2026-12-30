@@ -5,7 +5,7 @@ import { canSeeBrand, hasRole, isHostOrOp, ownOnly } from "@/lib/rbac";
 import { fmtDate } from "@/lib/time";
 import { Badge, Card, LinkBtn, PageHeader, StatusBadge, Table, Td, btn, input, num, rupiah } from "@/components/ui";
 import { loadLookups } from "@/lib/domain/common";
-import { JENIS_ADJ, adjustmentBrand, approvalLevel, canDecide, jenisLabel } from "@/lib/domain/adjustment";
+import { JENIS_ADJ, JENIS_PAYDAY, adjustmentBrand, approvalLevel, canDecide, jenisLabel } from "@/lib/domain/adjustment";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +53,7 @@ export default async function PenyesuaianPage({ searchParams }: { searchParams: 
           </select>
           <select name="jenis" defaultValue={sp.jenis ?? ""} className={input}>
             <option value="">Semua jenis</option>
-            {Object.entries(JENIS_ADJ).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            {Object.entries(JENIS_ADJ).filter(([k]) => !JENIS_PAYDAY.has(k)).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
           {!own ? (
             <select name="orang" defaultValue={sp.orang ?? ""} className={input}>
@@ -78,7 +78,7 @@ export default async function PenyesuaianPage({ searchParams }: { searchParams: 
               </Td>
               <Td><StatusBadge status={a.status} /></Td>
               <Td className="text-xs">{a.approver_id ? L.userName(a.approver_id) : level === "manager" ? "butuh Manager" : level === "rekening" ? "Koordinator/HR" : "Koordinator"}</Td>
-              <Td><Link prefetch={false} className="text-indigo-700 hover:underline" href={`/penyesuaian/${a.id}`}>{mine ? "Putuskan" : "Detail"}</Link></Td>
+              <Td><Link prefetch={false} className="text-link hover:underline" href={`/penyesuaian/${a.id}`}>{mine ? "Putuskan" : "Detail"}</Link></Td>
             </tr>
           ))}
         </Table>

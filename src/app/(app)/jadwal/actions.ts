@@ -7,7 +7,9 @@ import { ActionResult, numOrNull, safe, str } from "@/lib/action";
 import {
   addSession, approveEmptySlot, approveWeek, assign, cancelSession, copyPreviousWeek, exceptViolation, generateWeekDraft,
   offerOpenSlot, publishWeek, applySchemeToDate, setPorsi, reviseWeek, setEmptyDecision, submitWeek, unassign, setEmptyDecisionMany, approveEmptyMany,
+  editSessionTime, replaceAssignment,
 } from "@/lib/domain/schedule";
+import { addDays, wibParts } from "@/lib/time";
 
 async function manager(brandId?: string) {
   const u = await requireUser("jadwal");
@@ -26,6 +28,7 @@ async function brandApprover(brandId: string) {
 
 function done(message?: string): ActionResult {
   revalidatePath("/jadwal", "layout");
+  revalidatePath("/approval");
   return { ok: true, message };
 }
 
@@ -158,4 +161,69 @@ export const porsiAction = safe(async (_p: ActionResult | null, fd: FormData) =>
   const u = await manager(s.brand_id);
   await setPorsi(a.id, numOrNull(fd, "porsi_jam"), await actorOf(u));
   return done("Porsi jam tersimpan.");
+});
+
+/** "HH:MM" pada tanggal dasar WIB → ISO; jam selesai ≤ jam mulai berarti hari berikutnya. */
+function toIso(date: string, hhmm: string) {
+  return new Date(`${date}T${hhmm}:00+07:00`).toISOString();
+}
+
+export const editTimeAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const s = await findOrThrow("live_sessions", str(fd, "session_id"));
+  const u = await manager(s.brand_id);
+  const mulai = str(fd, "mulai");
+  const selesai = str(fd, "selesai");
+  if (!/^\d{2}:\d{2}$/.test(mulai) || !/^\d{2}:\d{2}$/.test(selesai)) return { ok: false, error: "Isi jam mulai dan selesai." };
+  const base = wibParts(s.mulai_at).date;
+  const mulaiIso = toIso(base, mulai);
+  let selesaiIso = toIso(base, selesai);
+  if (selesaiIso <= mulaiIso) selesaiIso = toIso(addDays(base, 1), selesai);
+  const r = await editSessionTime(s.id, mulaiIso, selesaiIso, str(fd, "alasan"), str(fd, "konfirmasi") === "1", await actorOf(u));
+  return done(["Jam sesi diubah; orang yang bertugas sudah diberi tahu.", ...r.impact.info].join("\n"));
+});
+
+export const replaceAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const a = await findOrThrow("session_assignments", str(fd, "id"));
+  const s = await findOrThrow("live_sessions", a.session_id);
+  const u = await manager(s.brand_id);
+  const userId = str(fd, "user_id");
+  if (!userId) return { ok: false, error: "Pilih pengganti." };
+  const r = await replaceAssignment(a.id, userId, str(fd, "alasan"), await actorOf(u));
+  return done(`Penugasan diganti; orang lama, orang baru, dan pasangan sudah diberi tahu. Fee sesi ini dihitung untuk pengganti.${r.warnings.length ? `\nPeringatan:\n${r.warnings.map((w) => "• " + w.pesan).join("\n")}` : ""}`);
+});
+
+/**
+ * Tugaskan satu orang ke banyak slot sekaligus (Brief UI/UX F6). Setiap slot
+ * dicek aturan seperti biasa; yang bentrok atau melanggar ditolak dengan
+ * alasan, yang lain tetap tersimpan.
+ */
+export const assignManyAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const ids = [...new Set(fd.getAll("session_ids").map(String).filter(Boolean))];
+  const userId = str(fd, "user_id");
+  const peran = str(fd, "peran") === "op" ? "op" : "host";
+  if (!userId) return { ok: false, error: "Pilih host atau OP." };
+  if (!ids.length) return { ok: false, error: "Centang minimal satu slot di tabel." };
+  const ok: string[] = [];
+  const ditolak: string[] = [];
+  const peringatan: string[] = [];
+  for (const id of ids) {
+    const s = await findOrThrow("live_sessions", id);
+    const u = await manager(s.brand_id);
+    const label = `${wibParts(s.mulai_at).date.slice(5).split("-").reverse().join("/")} ${wibParts(s.mulai_at).time}`;
+    try {
+      const r = await assign(s.id, userId, peran, await actorOf(u), { alasan: str(fd, "alasan") || undefined });
+      ok.push(label);
+      peringatan.push(...r.warnings.map((w) => `${label}: ${w.pesan}`));
+    } catch (e) {
+      ditolak.push(`${label}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  revalidatePath("/jadwal", "layout");
+  revalidatePath("/approval");
+  const msg = [
+    `${ok.length} dari ${ids.length} slot ditugaskan.`,
+    ...(ditolak.length ? ["Ditolak:", ...ditolak.map((d) => "• " + d)] : []),
+    ...(peringatan.length ? ["Peringatan (isi alasan pengecualian sebelum terbit):", ...peringatan.map((d) => "• " + d)] : []),
+  ].join("\n");
+  return ok.length ? { ok: true, message: msg } : { ok: false, error: msg };
 });

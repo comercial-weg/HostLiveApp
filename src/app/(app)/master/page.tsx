@@ -73,22 +73,22 @@ export default async function MasterIndex() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {(admin || can(u, "master")) && (
           <>
-            <Link prefetch={false} href="/master/users" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-indigo-300">
+            <Link prefetch={false} href="/master/users" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-link/40">
               <div className="font-medium">Akun, peran, dan profil</div>
               <div className="mt-1 text-xs text-slate-500">{users.length} akun · akses brand · rekening · kontrak</div>
             </Link>
-            <Link prefetch={false} href="/master/import" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-indigo-300">
+            <Link prefetch={false} href="/master/import" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-link/40">
               <div className="font-medium">Impor Excel</div>
               <div className="mt-1 text-xs text-slate-500">Akun + profil, dan produk; baris salah ditolak tanpa membatalkan yang benar</div>
             </Link>
-            <Link prefetch={false} href="/master/pengaturan" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-indigo-300">
+            <Link prefetch={false} href="/master/pengaturan" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-link/40">
               <div className="font-medium">Pengaturan</div>
               <div className="mt-1 text-xs text-slate-500">Toleransi, radius, bobot leaderboard, kop & nomor dokumen</div>
             </Link>
           </>
         )}
         {visibleMasters.map((m) => (
-          <Link prefetch={false} key={m.slug} href={`/master/${m.slug}`} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-indigo-300">
+          <Link prefetch={false} key={m.slug} href={`/master/${m.slug}`} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-link/40">
             <div className="font-medium">{m.title}</div>
             <div className="mt-1 text-xs text-slate-500">{m.desc}</div>
           </Link>

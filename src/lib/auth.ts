@@ -5,6 +5,7 @@ import { JWTPayload, SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { all, find, update, Actor } from "./db";
 import { Feature, RoleCode, SessionUser, brandScope, can } from "./rbac";
+import { THEME_COOKIE, normalizeTheme } from "./theme";
 
 const COOKIE = "hl_session";
 const MAX_AGE = 60 * 60 * 24 * 14;
@@ -81,7 +82,13 @@ export async function login(identifier: string, password: string): Promise<Sessi
     maxAge: MAX_AGE,
     path: "/",
   });
+  // Tema tersimpan di akun ikut dibawa ke perangkat ini (HP dan laptop sama).
+  await setThemeCookie(u.tema);
   return su;
+}
+
+export async function setThemeCookie(tema: string | null | undefined) {
+  (await cookies()).set(THEME_COOKIE, normalizeTheme(tema), { sameSite: "lax", maxAge: 365 * 24 * 3600, path: "/" });
 }
 
 export async function logout() {

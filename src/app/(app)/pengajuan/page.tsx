@@ -44,6 +44,28 @@ export default async function PengajuanPage() {
 
   const myLeaves = leaves.filter((l) => l.user_id === u.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const mySwaps = swaps.filter((s) => aMap.get(s.from_assignment_id)?.user_id === u.id || s.to_user_id === u.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  type Step = { label: string; state: "done" | "current" | "todo" | "rejected" };
+  const decided = (st: string): Step["state"] => (st === "disetujui" ? "done" : st === "ditolak" || st === "dibatalkan" ? "rejected" : "current");
+  const lastLeave = myLeaves[0];
+  const lastSwap = mySwaps[0];
+  const lastItem = (() => {
+    const useSwap = lastSwap && (!lastLeave || lastSwap.created_at > lastLeave.created_at);
+    if (useSwap) {
+      const rekan = !!lastSwap.disetujui_rekan_at;
+      const steps: Step[] = [
+        { label: "Diajukan", state: "done" },
+        { label: "Rekan setuju", state: rekan ? "done" : lastSwap.status === "ditolak" ? "rejected" : "current" },
+        { label: "Koordinator", state: rekan ? decided(lastSwap.status) : "todo" },
+      ];
+      return { title: `Tukar shift · ${label(lastSwap.from_assignment_id)}`, steps };
+    }
+    if (lastLeave) {
+      const steps: Step[] = [{ label: "Diajukan", state: "done" }, { label: "Koordinator", state: decided(lastLeave.status) }];
+      return { title: `${LEAVE_RULES[lastLeave.jenis as keyof typeof LEAVE_RULES]?.label ?? lastLeave.jenis} · ${lastLeave.assignment_id ? label(lastLeave.assignment_id) : fmtDate(lastLeave.tgl_mulai)}`, steps };
+    }
+    return null;
+  })();
+  const claimable = worker && (L.rolesOf(u.id).some((r) => r.startsWith("op_")) || L.rolesOf(u.id).includes("host_inhouse"));
   const pendingLeaves = leaves.filter((l) => l.status === "diajukan" && l.user_id !== u.id && visibleBrand(l.user_id));
   const pendingSwaps = swaps.filter((s) => s.status === "diajukan" && visibleBrand(s.to_user_id));
   const history = leaves.filter((l) => l.status !== "diajukan" && visibleBrand(l.user_id)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 30);
@@ -52,8 +74,46 @@ export default async function PengajuanPage() {
     <div>
       <PageHeader title="Izin, Libur, dan Tukar Shift" desc="Libur diajukan paling lambat H-7, izin H-2, sakit kapan saja (surat dokter bisa menyusul 2×24 jam), tukar shift H-1." />
       {worker && (
+        <div className="mb-4 grid gap-4 lg:grid-cols-2">
+          <Card title="Pilih jenis pengajuan">
+            <ul className="grid gap-2">
+              {[
+                ["#form-izin", "Libur", `Paling lambat H-${LEAVE_RULES.libur.minHari} (${fmtDate(addDays(today, LEAVE_RULES.libur.minHari))} atau setelahnya)`],
+                ["#form-izin", "Izin", `Paling lambat H-${LEAVE_RULES.izin.minHari} (${fmtDate(addDays(today, LEAVE_RULES.izin.minHari))} atau setelahnya)`],
+                ["#form-izin", "Sakit / berhalangan mendadak", "Kapan saja, surat menyusul 2×24 jam"],
+                ["#form-tukar", "Tukar shift", "Paling lambat H-1, rekan setuju dulu lalu Koordinator"],
+                ...(claimable ? [["/pengajuan/payday", "Lembur & transport Payday", "Untuk sesi Payday/midnight sale yang sudah Anda jalani"]] : []),
+              ].map(([href, t, d]) => (
+                <li key={t}>
+                  <a href={href} className="flex min-h-[56px] items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 hover:bg-slate-50">
+                    <span><span className="block font-semibold">{t}</span><span className="block text-xs text-slate-500">{d}</span></span>
+                    <span aria-hidden className="text-slate-400">›</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          <Card title="Status terakhir">
+            {!lastItem ? <p className="text-sm text-slate-500">Belum ada pengajuan.</p> : (
+              <div>
+                <div className="font-medium">{lastItem.title}</div>
+                <ol className="mt-3 flex items-center gap-1 text-xs">
+                  {lastItem.steps.map((st, i) => (
+                    <li key={st.label} className="flex flex-1 items-center gap-1">
+                      <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${st.state === "done" ? "bg-emerald-600 text-white" : st.state === "rejected" ? "bg-rose-600 text-white" : st.state === "current" ? "bg-amber-400 text-amber-950" : "bg-slate-200 text-slate-500"}`}>{st.state === "done" ? "✓" : st.state === "rejected" ? "✕" : i + 1}</span>
+                      <span className={st.state === "todo" ? "text-slate-400" : "text-slate-700"}>{st.label}</span>
+                      {i < lastItem.steps.length - 1 && <span className="mx-1 h-px flex-1 bg-slate-200" aria-hidden />}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+      {worker && (
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card title="Ajukan libur / izin / sakit">
+          <Card title="Ajukan libur / izin / sakit" className="scroll-mt-20" id="form-izin">
             <Form action={createLeaveAction} className="space-y-3" resetOnSuccess>
               <Field label="Jenis">
                 <select name="jenis" className={input} required>
@@ -75,7 +135,7 @@ export default async function PengajuanPage() {
               <Submit>Kirim pengajuan</Submit>
             </Form>
           </Card>
-          <Card title="Tukar shift">
+          <Card title="Tukar shift" className="scroll-mt-20" id="form-tukar">
             <Form action={createSwapAction} className="space-y-3" resetOnSuccess>
               <Field label="Jadwal saya">
                 <select name="from_assignment_id" className={input} required>
@@ -109,7 +169,7 @@ export default async function PengajuanPage() {
                   <Td>{l.jenis}</Td>
                   <Td>{l.assignment_id ? label(l.assignment_id) : `${fmtDate(l.tgl_mulai)}${l.tgl_selesai !== l.tgl_mulai ? " – " + fmtDate(l.tgl_selesai) : ""}`}</Td>
                   <Td>{l.alasan}</Td>
-                  <Td>{l.bukti_url ? <a className="text-indigo-700 underline" href={l.bukti_url} target="_blank">Lihat</a> : "-"}</Td>
+                  <Td>{l.bukti_url ? <a className="text-link underline" href={l.bukti_url} target="_blank">Lihat</a> : "-"}</Td>
                   <Td className="text-xs">{fmtDateTime(l.created_at)}</Td>
                   <Td>
                     <div className="flex gap-1">

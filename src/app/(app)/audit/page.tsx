@@ -87,7 +87,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 <Td className="text-xs">
                   {l.entitas}
                   <br />
-                  <Link prefetch={false} href={`/audit?id=${l.entitas_id}`} className="font-mono text-indigo-700 hover:underline">{l.entitas_id}</Link>
+                  <Link prefetch={false} href={`/audit?id=${l.entitas_id}`} className="font-mono text-link hover:underline">{l.entitas_id}</Link>
                 </Td>
                 <Td className="text-xs">
                   {l.aksi === "buat" ? (

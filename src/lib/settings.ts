@@ -28,6 +28,8 @@ export const DEFAULT_SETTINGS = {
   bobot_leaderboard_op: { nilai: '{"laporan_tepat":25,"lolos_verifikasi":25,"checklist":20,"kehadiran":15,"gmv_jam":15}', ket: "Bobot leaderboard OP (%)" },
   leaderboard_min_jam_host: { nilai: "10", ket: "Minimal jam live host per bulan untuk masuk leaderboard" },
   leaderboard_min_sesi_op: { nilai: "10", ket: "Minimal sesi OP per bulan untuk masuk leaderboard" },
+  impor_toleransi_menit: { nilai: "60", ket: "Impor Seller Center: selisih maksimal jam mulai di file dengan jam sesi terjadwal (menit)" },
+  pemetaan_impor_seller_center: { nilai: "{}", ket: 'Impor Seller Center: tambahan nama kolom per platform, mis. {"shopee":{"gmv":["Penjualan Bersih"]}}. Kosong = pemetaan bawaan' },
   nama_perusahaan: { nilai: "Heygroup", ket: "Nama perusahaan di kop PDF" },
   alamat_perusahaan: { nilai: "", ket: "Alamat di kop PDF" },
   kota_dokumen: { nilai: "Jakarta", ket: "Kota penerbitan dokumen (tempat, tanggal) di PDF" },

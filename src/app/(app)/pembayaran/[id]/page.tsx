@@ -124,7 +124,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                           ) : (
                             <Badge tone="green">Disetujui lewat sistem</Badge>
                           )}
-                          {r.berkas_ttd && <> <a className="text-indigo-700 underline" href={r.berkas_ttd} target="_blank">lihat berkas</a></>}
+                          {r.berkas_ttd && <> <a className="text-link underline" href={r.berkas_ttd} target="_blank">lihat berkas</a></>}
                         </div>
                       )}
                     </div>
@@ -153,7 +153,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                         {a.keputusan === "setuju" && a.peran_ttd !== "diajukan" && (
                           <div className="text-[11px]">
                             {jalurOf(a.jalur) === "basah" ? (
-                              <>Disetujui lewat tanda tangan basah{r.berkas_ttd ? <> (<a className="text-indigo-700 underline" href={r.berkas_ttd} target="_blank">lihat berkas</a>)</> : null}</>
+                              <>Disetujui lewat tanda tangan basah{r.berkas_ttd ? <> (<a className="text-link underline" href={r.berkas_ttd} target="_blank">lihat berkas</a>)</> : null}</>
                             ) : (
                               <span className="text-slate-500">Disetujui lewat sistem</span>
                             )}
@@ -172,10 +172,10 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                     </Form>
                   )}
                   {approvalOpen && wetUploader && (
-                    <div className="mt-3 rounded-md border border-indigo-100 bg-indigo-50/50 p-3">
+                    <div className="mt-3 rounded-md border border-soft-strong bg-soft p-3">
                       <div className="text-sm font-medium">Approval tanda tangan basah</div>
                       <p className="mt-1 text-xs text-slate-600">
-                        Alternatif selain persetujuan lewat sistem: 1. Unduh <a className="text-indigo-700 underline" href={`/api/payment/form/${r.id}`} target="_blank">PDF Form</a>.
+                        Alternatif selain persetujuan lewat sistem: 1. Unduh <a className="text-link underline" href={`/api/payment/form/${r.id}`} target="_blank">PDF Form</a>.
                         2. Minta tanda tangan basah dari penandatangan yang masih menunggu. 3. Unggah hasil scan/foto form yang sudah ditandatangani.
                         Setelah diunggah, semua penandatangan yang masih menunggu ({pendingAps.map((a) => a.nama_snapshot || "-").join(", ")}) tercatat setuju lewat tanda tangan basah; persetujuan lewat sistem yang sudah ada tetap tercatat.
                       </p>
@@ -205,7 +205,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                     </Form>
                   )}
                   {pr.map((x) => (
-                    <div key={x.id} className="mt-2 text-xs">Dibayar {fmtDate(x.tanggal_bayar)} · <a className="text-indigo-700 underline" href={x.file_url} target="_blank">bukti transfer</a></div>
+                    <div key={x.id} className="mt-2 text-xs">Dibayar {fmtDate(x.tanggal_bayar)} · <a className="text-link underline" href={x.file_url} target="_blank">bukti transfer</a></div>
                   ))}
                 </div>
               );
@@ -231,7 +231,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                   <Td>{rupiah(r.nominal)}</Td>
                   <Td className="text-xs text-slate-500">{r.notes}</Td>
                   <Td>{i === 0 ? konf(uid) : null}</Td>
-                  <Td>{i === 0 && <a className="text-xs text-indigo-700 hover:underline" href={`/api/payment/slip/${p.id}/${uid}`} target="_blank">Slip</a>}</Td>
+                  <Td>{i === 0 && <a className="text-xs text-link hover:underline" href={`/api/payment/slip/${p.id}/${uid}`} target="_blank">Slip</a>}</Td>
                 </tr>
               )),
               list.length > 1 && <tr key={`${uid}-total`} className="bg-slate-50">

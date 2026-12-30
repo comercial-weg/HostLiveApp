@@ -9,6 +9,8 @@ import { SessionUser, canSeeBrand, isManagerial, isOpOnly } from "./rbac";
  */
 export async function canAccessFile(u: SessionUser, url: string): Promise<boolean> {
   if (isManagerial(u) && u.brandIds === "all") return true;
+  // Foto profil host/OP (revisi #14) boleh dilihat semua pengguna yang login: dipakai di jadwal dan detail orang.
+  if ((await all("worker_profiles")).some((p) => p.foto_profil === url)) return true;
   // Pengelola per brand (Brand Approval): hanya file milik data di brand-nya.
   // Bukti transfer & form bertanda tangan memuat fee OP, jadi tidak termasuk (kecuali sebagai penandatangan/penerima).
   if (isManagerial(u) && (await brandScopedAccess(u, url))) return true;

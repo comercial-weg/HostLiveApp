@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Grid, GridSlot } from "@/lib/domain/schedule-grid";
 import { SLOT_KELAS } from "@/lib/domain/slot";
+import { DropSlot } from "./_calendar";
 import { ChipOrang, Ikon, LiveBadge, platformAksen } from "@/components/icons";
 import { cx } from "@/components/ui";
 
@@ -9,9 +10,14 @@ import { cx } from "@/components/ui";
  * tetap terlihat saat digeser (sticky), hari ini disorot, akhir pekan diarsir,
  * tanggal event ber-badge, chip nama berwarna, sel kosong garis putus-putus.
  */
-export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "host" | "op"; cari: string }) {
+/**
+ * `meId` mengaktifkan mode jadwal personal (revisi poin 13): sel milik pengguna
+ * ditandai "Saya", pasangan tugasnya tetap bernama, sel orang lain disamarkan
+ * "Terisi", dan sel tidak bisa diklik ke halaman Koordinator.
+ */
+export function JadwalGrid({ grid, peran, cari, meId, editable }: { grid: Grid; peran: "" | "host" | "op"; cari: string; meId?: string; editable?: boolean }) {
   const { days, blocks } = grid;
-  const colBg = (i: number) => (days[i].today ? "bg-indigo-50" : days[i].weekend ? "bg-slate-50" : "");
+  const colBg = (i: number) => (days[i].today ? "bg-soft" : days[i].weekend ? "bg-slate-50" : "");
   const showHost = peran !== "op";
   const showOp = peran !== "host";
 
@@ -29,7 +35,7 @@ export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "hos
                 key={d.date}
                 className={cx(
                   "sticky top-0 z-20 min-w-[112px] border-b border-r border-slate-200 px-2 py-1.5 text-left align-top font-semibold",
-                  d.today ? "bg-indigo-600 text-white" : d.weekend ? "bg-slate-100 text-slate-700" : "bg-white text-slate-700",
+                  d.today ? "bg-primary text-on-primary" : d.weekend ? "bg-slate-100 text-slate-700" : "bg-white text-slate-700",
                 )}
                 aria-current={d.today ? "date" : undefined}
               >
@@ -37,7 +43,7 @@ export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "hos
                   <span>{d.hari}</span>
                   {d.today && <span className="rounded bg-white/20 px-1 text-[10px] font-bold uppercase">Hari ini</span>}
                 </div>
-                <div className={cx("text-[11px] font-normal", d.today ? "text-indigo-100" : "text-slate-500")}>{d.label}</div>
+                <div className={cx("text-[11px] font-normal", d.today ? "text-on-primary/80" : "text-slate-500")}>{d.label}</div>
                 {d.event && (
                   <span className={cx("mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide", d.event.tone)} title={`${d.event.nama} · hari ke-${d.event.hariKe}`}>
                     {d.event.badge}{d.event.hariKe > 1 ? ` H${d.event.hariKe}` : ""}
@@ -94,7 +100,20 @@ export function JadwalGrid({ grid, peran, cari }: { grid: Grid; peran: "" | "hos
                             <div className="h-full min-h-7 rounded bg-[repeating-linear-gradient(135deg,transparent,transparent_4px,rgb(226_232_240)_4px,rgb(226_232_240)_5px)]" title="Tidak ada sesi di jam ini pada tanggal ini" />
                           ) : (
                             <div className="space-y-1">
-                              {cell.map((x) => <Sel key={x.session.id} x={x} sub={sub} cari={cari} />)}
+                              {cell.map((x) => {
+                                if (meId) return <SelPersonal key={x.session.id} x={x} sub={sub} meId={meId} />;
+                                const sel = <Sel key={x.session.id} x={x} sub={sub} cari={cari} />;
+                                const butuh = sub === "host" && x.hosts.length < x.butuhHost && x.session.status !== "batal";
+                                if (!editable || !butuh) return sel;
+                                return (
+                                  <DropSlot key={x.session.id} sessionId={x.session.id}>
+                                    <label className="no-print mb-0.5 flex items-center gap-1 text-[10px] text-slate-500 max-md:hidden">
+                                      <input type="checkbox" form="bulk-assign" name="session_ids" value={x.session.id} className="h-3.5 w-3.5 accent-link" /> pilih
+                                    </label>
+                                    {sel}
+                                  </DropSlot>
+                                );
+                              })}
                             </div>
                           )}
                         </td>
@@ -127,7 +146,7 @@ function Sel({ x, sub, cari }: { x: GridSlot; sub: "host" | "op"; cari: string }
       prefetch={false}
       id={sub === "host" ? `sel-${x.session.id}` : undefined}
       href={`/jadwal/sesi/${x.session.id}`}
-      className={cx("block scroll-mt-28 rounded border p-0.5 hover:border-indigo-400 hover:bg-indigo-50/60 target:ring-2 target:ring-indigo-500", tone, redup && "opacity-40")}
+      className={cx("block scroll-mt-28 rounded border p-0.5 hover:border-link/40 hover:bg-soft target:ring-2 target:ring-link", tone, redup && "opacity-40")}
       title={`${k.label} — klik untuk detail, tugaskan, atau ganti`}
     >
       <div className="flex flex-wrap items-center gap-0.5">
@@ -149,6 +168,32 @@ function Sel({ x, sub, cari }: { x: GridSlot; sub: "host" | "op"; cari: string }
   );
 }
 
+function SelPersonal({ x, sub, meId }: { x: GridSlot; sub: "host" | "op"; meId: string }) {
+  const people = sub === "host" ? x.hosts : x.ops;
+  const butuh = sub === "host" ? x.butuhHost : x.butuhOp;
+  const mine = [...x.hosts, ...x.ops].some((p) => p.userId === meId);
+  const kurang = Math.max(0, butuh - people.length);
+  return (
+    <div className={cx("rounded border p-0.5", mine ? "border-link bg-soft" : "border-transparent")}>
+      <div className="flex flex-wrap items-center gap-0.5">
+        {people.map((p) =>
+          p.userId === meId ? (
+            <span key={p.assignmentId} className="inline-flex items-center rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-on-primary">Saya{p.porsi ? ` · ${p.porsi}j` : ""}</span>
+          ) : mine ? (
+            <Link key={p.assignmentId} prefetch={false} href={`/orang/${p.userId}`} className="hover:underline"><ChipOrang nama={p.nama} seed={p.userId} peran={sub} porsi={p.porsi} bentrok="" sorot={false} baru={false} /></Link>
+          ) : (
+            <span key={p.assignmentId} className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[11px] text-slate-500">Terisi</span>
+          ),
+        )}
+        {Array.from({ length: kurang }, (_, i) => (
+          <span key={i} className="inline-flex items-center rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] text-slate-500">{sub === "host" ? "Kosong/TBA" : "OP kosong"}</span>
+        ))}
+        {sub === "op" && butuh === 0 && !people.length && <span className="px-1 text-[11px] text-slate-300">—</span>}
+      </div>
+    </div>
+  );
+}
+
 /** Legenda warna status (poin 3) untuk tabel. */
 export function GridLegend() {
   return (
@@ -159,8 +204,8 @@ export function GridLegend() {
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded border border-dashed border-slate-400" />Kosong/TBA</span>
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(203_213_225)_3px,rgb(203_213_225)_4px)]" />Tidak ada sesi</span>
       <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-full outline outline-2 outline-rose-500" />Bentrok jadwal</span>
-      <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded bg-indigo-600" />Hari ini</span>
-      <span className="inline-flex items-center gap-1"><span className="rounded bg-indigo-600 px-1 text-[9px] font-bold uppercase text-white">baru</span>Ditugaskan setelah terbit</span>
+      <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-5 rounded bg-primary" />Hari ini</span>
+      <span className="inline-flex items-center gap-1"><span className="rounded bg-primary px-1 text-[9px] font-bold uppercase text-on-primary">baru</span>Ditugaskan setelah terbit</span>
     </div>
   );
 }

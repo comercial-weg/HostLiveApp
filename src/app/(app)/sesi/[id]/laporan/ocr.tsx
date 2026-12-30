@@ -308,7 +308,7 @@ export function OcrPanel({
               setKeep(e.target.checked);
               syncEvidence(files, e.target.checked);
             }}
-            className="h-4 w-4 accent-indigo-600"
+            className="h-4 w-4 accent-link"
           />
           Simpan foto ini sebagai bukti screenshot laporan (dilihat Koordinator saat verifikasi)
           {c && c.pendingPhotos > 0 ? ` — ${c.pendingPhotos} foto akan terunggah saat disimpan` : ""}

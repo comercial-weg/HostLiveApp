@@ -16,7 +16,7 @@ export default function AppSegmentError({ error, reset }: { error: Error & { dig
       </p>
       {error.digest && <p className="mt-2 text-xs text-slate-400">Kode untuk admin: {error.digest}</p>}
       <div className="mt-4 flex gap-2">
-        <button onClick={reset} className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white">
+        <button onClick={reset} className="rounded-lg bg-primary px-4 py-2 font-medium text-on-primary">
           Coba lagi
         </button>
         <Link prefetch={false} href="/" className="rounded-lg border border-slate-300 px-4 py-2 font-medium text-slate-700">

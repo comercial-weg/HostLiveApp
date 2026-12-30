@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ReactNode } from "react";
+import { CircleCheck, CircleX, Clock, Pencil, Radio, TriangleAlert, type LucideIcon } from "lucide-react";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -9,7 +10,7 @@ export function PageHeader({ title, desc, actions }: { title: string; desc?: Rea
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
+        <h1 className="text-[22px] font-bold leading-tight text-slate-900 lg:text-2xl">{title}</h1>
         {desc && <p className="mt-1 text-sm text-slate-500">{desc}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -17,12 +18,12 @@ export function PageHeader({ title, desc, actions }: { title: string; desc?: Rea
   );
 }
 
-export function Card({ title, children, className, actions }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
+export function Card({ title, children, className, actions, id }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode; id?: string }) {
   return (
-    <section className={cx("min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm", className)}>
+    <section id={id} className={cx("min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:rounded-xl", className)}>
       {(title || actions) && (
         <div className="mb-3 flex items-center justify-between gap-2">
-          {title && <h2 className="text-sm font-semibold text-slate-800">{title}</h2>}
+          {title && <h2 className="text-base font-semibold text-slate-800">{title}</h2>}
           {actions}
         </div>
       )}
@@ -41,8 +42,17 @@ const TONES = {
 };
 export type Tone = keyof typeof TONES;
 
-export function Badge({ children, tone = "gray" }: { children: ReactNode; tone?: Tone }) {
-  return <span className={cx("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONES[tone])}>{children}</span>;
+/** Status selalu ikon + teks, tidak hanya warna (Brief UI/UX bagian 5 & 14). */
+const TONE_ICON: Partial<Record<Tone, LucideIcon>> = { green: CircleCheck, red: CircleX, amber: TriangleAlert, blue: Clock, violet: Radio, gray: Pencil };
+
+export function Badge({ children, tone = "gray", icon }: { children: ReactNode; tone?: Tone; icon?: boolean }) {
+  const I = icon ? TONE_ICON[tone] : undefined;
+  return (
+    <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONES[tone])}>
+      {I && <I className="h-3 w-3 shrink-0" aria-hidden />}
+      {children}
+    </span>
+  );
 }
 
 const STATUS_TONE: Record<string, Tone> = {
@@ -58,7 +68,7 @@ const STATUS_TONE: Record<string, Tone> = {
 
 export function StatusBadge({ status }: { status: string }) {
   if (!status) return <Badge>-</Badge>;
-  return <Badge tone={STATUS_TONE[status] ?? "gray"}>{status.replace(/_/g, " ")}</Badge>;
+  return <Badge tone={STATUS_TONE[status] ?? "gray"} icon>{status.replace(/_/g, " ")}</Badge>;
 }
 
 export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: boolean }) {
@@ -90,16 +100,18 @@ export function Td({ children, className }: { children?: ReactNode; className?: 
   return <td className={cx("px-3 py-2 align-top", className)}>{children}</td>;
 }
 
+// Area sentuh minimum 44 px di HP, 32 px di laptop; tombol utama besar 52/40 px (Brief UI/UX bagian 5).
 export const btn = {
-  primary: "inline-flex items-center justify-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50",
-  secondary: "inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50",
-  danger: "inline-flex items-center justify-center gap-1 rounded-lg bg-rose-600 px-3 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50",
-  ghost: "inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-indigo-700 hover:bg-indigo-50",
+  primary: "inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-primary px-3 py-2 text-sm font-medium text-on-primary transition hover:brightness-95 disabled:opacity-50 lg:min-h-9 lg:rounded-lg",
+  big: "inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-base font-semibold text-on-primary transition hover:brightness-95 disabled:opacity-50 lg:min-h-10 lg:rounded-lg lg:text-sm",
+  secondary: "inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 lg:min-h-9 lg:rounded-lg",
+  danger: "inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-rose-700 disabled:opacity-50 lg:min-h-9 lg:rounded-lg",
+  ghost: "inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-link hover:bg-soft",
   small: "inline-flex items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50",
 };
 
 export const input =
-  "block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500";
+  "block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base shadow-sm focus:border-link/40 focus:outline-none focus:ring-1 focus:ring-link sm:text-sm lg:min-h-9 lg:rounded-lg";
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
@@ -121,7 +133,7 @@ export function LinkBtn({ href, children, kind = "secondary" }: { href: string; 
 
 export function Stat({ label, value, sub, href, icon }: { label: string; value: ReactNode; sub?: ReactNode; href?: string; icon?: ReactNode }) {
   const body = (
-    <div className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="h-full min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:rounded-xl">
       <div className="flex items-center gap-1.5 text-xs text-slate-500">{icon}{label}</div>
       <div className="mt-1 break-words text-xl font-semibold tabular-nums text-slate-900 sm:text-2xl">{value}</div>
       {sub && <div className="mt-1 text-xs text-slate-500">{sub}</div>}

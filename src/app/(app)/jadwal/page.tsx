@@ -8,6 +8,8 @@ import { KEPUTUSAN_SLOT, findWeek, isActiveAssignment, sessionRowsForDate, weekI
 import { buildGrid } from "@/lib/domain/schedule-grid";
 import { SKEMA } from "@/lib/domain/skema";
 import { GridLegend, JadwalGrid } from "./_grid";
+import { HostPanel, type PanelHost } from "./_calendar";
+import { getSettings } from "@/lib/settings";
 import { PrintButton } from "./_print";
 import { addDays, fmtDate, fmtDateTime, fmtRange, mondayOf, namaHari, todayWib, wibParts } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, StatusBadge, btn, input, cx } from "@/components/ui";
@@ -55,7 +57,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
       }
     />
   );
-  const pill = (on: boolean) => cx("rounded-full px-3 py-1 text-sm", on ? "bg-indigo-600 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200");
+  const pill = (on: boolean) => cx("rounded-full px-3 py-1 text-sm", on ? "bg-primary text-on-primary" : "bg-white text-slate-700 ring-1 ring-slate-200");
   const brandTabs = (
     <div className="no-print mb-4 flex flex-wrap items-center gap-2">
       {brands.map((b) => (
@@ -112,6 +114,29 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
   const openViol = new Set(issues.pelanggaranTerbuka.map((v) => v.assignment_id));
   const totalJam = sessions.filter((s) => s.status !== "batal").reduce((t, s) => t + sessionMinutes(s) / 60, 0);
   const editable = canManage && week.status !== "menunggu_approval";
+  // Panel host (Brief UI/UX F6): jam terpakai minggu ini, batas, dan status kosong/sibuk/izin.
+  let panelHosts: PanelHost[] = [];
+  if (editable) {
+    const [settings, leaves] = await Promise.all([getSettings(), all("leave_requests")]);
+    const sMapAll = new Map(sessionsAll.map((s) => [s.id, s]));
+    const weekEnd = addDays(monday, 6);
+    panelHosts = L.users
+      .filter((x) => x.status === "aktif" && L.rolesOf(x.id).some((r) => r.startsWith("host_")) && L.schedulableBrandsOf(x.id).includes(brandId))
+      .map((x) => {
+        const p = L.profile.get(x.id);
+        const sk = p?.status_kerja === "inhouse" ? "inhouse" : "freelance";
+        const jam = assignments
+          .filter((a) => a.user_id === x.id && isActiveAssignment(a))
+          .map((a) => sMapAll.get(a.session_id))
+          .filter((ss) => ss && ss.status !== "batal" && ss.tanggal >= monday && ss.tanggal <= weekEnd)
+          .reduce((t, ss) => t + sessionMinutes(ss!) / 60, 0);
+        const batas = p?.batas_jam_mingguan || Number(sk === "inhouse" ? settings.batas_jam_inhouse_mingguan : settings.batas_jam_freelance_mingguan);
+        const lv = leaves.find((l) => l.user_id === x.id && l.status === "disetujui" && !l.assignment_id && l.tgl_mulai <= weekEnd && (l.tgl_selesai || l.tgl_mulai) >= monday);
+        const ket: PanelHost["ket"] = lv ? "izin" : jam >= batas ? "sibuk" : "kosong";
+        return { id: x.id, nama: L.userName(x.id), status_kerja: sk, jam, batas, ket, izinText: lv ? `Izin ${fmtDate(lv.tgl_mulai)}–${fmtDate(lv.tgl_selesai || lv.tgl_mulai)}` : undefined };
+      })
+      .sort((a, b) => ["kosong", "sibuk", "izin"].indexOf(a.ket) - ["kosong", "sibuk", "izin"].indexOf(b.ket) || a.jam - b.jam);
+  }
   const grid = buildGrid({ L, monday, today: todayWib(), sessions, allSessions: sessionsAll, assignments, campaigns, cari, publishedAt: week.status === "terbit" ? week.published_at : "" });
   const kosongList = grid.slots.filter((x) => perluKeputusan(x.kelas));
   const nowIso = new Date().toISOString();
@@ -235,7 +260,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
           <div className="rounded-lg border border-slate-200 p-2">
             <div className="text-[11px] uppercase tracking-wide text-slate-500">Slot kosong terdekat</div>
             {terdekat ? (
-              <a href={`#sel-${terdekat.session.id}`} className="block text-sm font-semibold text-indigo-700 hover:underline">
+              <a href={`#sel-${terdekat.session.id}`} className="block text-sm font-semibold text-link hover:underline">
                 {namaHari(new Date(terdekat.session.tanggal + "T00:00:00Z").getUTCDay())} {fmtDate(terdekat.session.tanggal)} · {fmtRange(terdekat.session.mulai_at, terdekat.session.selesai_at)}
                 <span className="block text-[11px] font-normal text-slate-500">{L.platformName(terdekat.session.platform_id)}</span>
               </a>
@@ -255,7 +280,10 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
           </details>
         )}
 
-        <JadwalGrid grid={grid} peran={peran} cari={cari} />
+        <div className={cx(editable && panelHosts.length > 0 && "lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:items-start lg:gap-3")}>
+          {editable && panelHosts.length > 0 && <div className="mb-3 hidden md:block lg:sticky lg:top-4 lg:mb-0"><HostPanel hosts={panelHosts} /></div>}
+          <JadwalGrid grid={grid} peran={peran} cari={cari} editable={editable} />
+        </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <GridLegend />
           <span className="text-[11px] text-slate-400">Klik sel untuk detail slot, menugaskan, atau mengganti host/OP. Geser ke samping di layar kecil.</span>
@@ -297,7 +325,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
                   const warn = asg.some((a) => openViol.has(a.id));
                   const k = kelasOf(s.id);
                   return (
-                    <Link prefetch={false} id={`slot-${s.id}`} key={s.id} href={`/jadwal/sesi/${s.id}`} className={cx("block scroll-mt-20 rounded-lg border border-l-4 p-2 text-xs hover:border-indigo-300 target:ring-2 target:ring-indigo-400", SLOT_KELAS[k].kartu, platformAksen(L.platformName(s.platform_id)).garis)}>
+                    <Link prefetch={false} id={`slot-${s.id}`} key={s.id} href={`/jadwal/sesi/${s.id}`} className={cx("block scroll-mt-20 rounded-lg border border-l-4 p-2 text-xs hover:border-link/40 target:ring-2 target:ring-link", SLOT_KELAS[k].kartu, platformAksen(L.platformName(s.platform_id)).garis)}>
                       <div className="flex items-center justify-between gap-1">
                         <span className="font-semibold">{fmtRange(s.mulai_at, s.selesai_at)}{wibParts(s.selesai_at).date !== wibParts(s.mulai_at).date && wibParts(s.selesai_at).time !== "00:00" && <span className="ml-1 font-normal text-violet-700">(selesai dini hari berikutnya)</span>}</span>
                         <span className="flex flex-wrap justify-end gap-1">{s.status === "berjalan" && <LiveBadge />}{s.campaign_id && <Badge tone="violet">kampanye</Badge>}<SlotChip kelas={k} /></span>

@@ -2,19 +2,46 @@ import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
 import { loadLookups } from "@/lib/domain/common";
 import { isActiveAssignment, openSlotsFor } from "@/lib/domain/schedule";
-import { addDays, fmtDate, fmtRange, todayWib } from "@/lib/time";
+import Link from "next/link";
+import { addDays, fmtDate, fmtRange, mondayOf, todayWib } from "@/lib/time";
+import { buildGrid } from "@/lib/domain/schedule-grid";
+import { JadwalGrid } from "../../jadwal/_grid";
 import { Alert, Badge, Card, PageHeader, StatusBadge, btn } from "@/components/ui";
 import { ActionButton } from "@/components/form";
 import { confirmAction, takeSlotAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function JadwalSayaPage() {
+export default async function JadwalSayaPage({ searchParams }: { searchParams: Promise<{ minggu?: string; brand?: string }> }) {
   const u = await requireUser("jadwal", "O");
-  const [L, sessions, assignments, weeks, open] = await Promise.all([
-    loadLookups(), all("live_sessions"), all("session_assignments"), all("schedule_weeks"), openSlotsFor(u.id),
+  const sp = await searchParams;
+  const [L, sessions, assignments, weeks, open, campaigns] = await Promise.all([
+    loadLookups(), all("live_sessions"), all("session_assignments"), all("schedule_weeks"), openSlotsFor(u.id), all("campaigns"),
   ]);
   const today = todayWib();
+  // Tabel mingguan personal (revisi poin 13): hanya minggu yang sudah terbit.
+  const monday = /^\d{4}-\d{2}-\d{2}$/.test(sp.minggu ?? "") ? mondayOf(sp.minggu!) : mondayOf(today);
+  const weekRows = weeks.filter((w) => w.tgl_mulai_minggu === monday && w.status === "terbit");
+  const myBrandIds = L.schedulableBrandsOf(u.id).filter((b) => weekRows.some((w) => w.brand_id === b));
+  const brandId = myBrandIds.includes(sp.brand ?? "") ? sp.brand! : myBrandIds[0] ?? "";
+  const week = weekRows.find((w) => w.brand_id === brandId);
+  const weekSessions = week ? sessions.filter((s) => s.week_id === week.id && s.status !== "batal") : [];
+  const rawGrid = week ? buildGrid({ L, monday, today, sessions: weekSessions, allSessions: sessions, assignments, campaigns }) : null;
+  // Samarkan nama orang lain di server, kecuali pasangan pada sesi milik pengguna.
+  const grid = rawGrid && {
+    ...rawGrid,
+    blocks: rawGrid.blocks.map((b) => ({
+      ...b,
+      rows: b.rows.map((r) => ({
+        ...r,
+        cells: Object.fromEntries(Object.entries(r.cells).map(([d, list]) => [d, list.map((x) => {
+          const mine = [...x.hosts, ...x.ops].some((p) => p.userId === u.id);
+          const mask = (ps: typeof x.hosts) => (mine ? ps : ps.map((p) => ({ ...p, nama: "", userId: "-", assignmentId: p.assignmentId })));
+          return { ...x, hosts: mask(x.hosts), ops: mask(x.ops) };
+        })])),
+      })),
+    })),
+  };
   const until = addDays(today, 14);
   const sMap = new Map(sessions.map((s) => [s.id, s]));
   const wMap = new Map(weeks.map((w) => [w.id, w]));
@@ -30,12 +57,31 @@ export default async function JadwalSayaPage() {
   const totalJam = mine.reduce((t, m) => t + (new Date(m.s.selesai_at).getTime() - new Date(m.s.mulai_at).getTime()) / 3_600_000, 0);
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Jadwal Saya"
         desc={`14 hari ke depan · ${mine.length} sesi · ${totalJam.toLocaleString("id-ID")} jam`}
-        actions={<a href="/api/schedule/ics" className={btn.secondary}>📅 Tambah ke Google Calendar (.ics)</a>}
+        actions={<a href="/api/schedule/ics" className={btn.secondary}>Tambah ke kalender (.ics)</a>}
       />
+      <Card title="Tabel minggu" className="mb-4" actions={
+        <div className="flex items-center gap-1 text-sm">
+          <Link prefetch={false} className={btn.secondary} href={`/saya/jadwal?minggu=${addDays(monday, -7)}&brand=${brandId}`} aria-label="Minggu sebelumnya">‹</Link>
+          <span className="px-1 tabular-nums">{fmtDate(monday)} – {fmtDate(addDays(monday, 6))}</span>
+          <Link prefetch={false} className={btn.secondary} href={`/saya/jadwal?minggu=${addDays(monday, 7)}&brand=${brandId}`} aria-label="Minggu berikutnya">›</Link>
+        </div>
+      }>
+        {myBrandIds.length > 1 && (
+          <div className="mb-3 flex flex-wrap gap-1">
+            {myBrandIds.map((b) => <Link key={b} prefetch={false} href={`/saya/jadwal?minggu=${monday}&brand=${b}`} className={b === brandId ? btn.primary : btn.secondary}>{L.brandName(b)}</Link>)}
+          </div>
+        )}
+        {!grid ? <p className="text-sm text-slate-500">Jadwal minggu ini belum terbit.</p> : (
+          <>
+            <p className="mb-2 text-xs text-slate-500">Sel bertanda <b>Saya</b> adalah tugas Anda, lengkap dengan nama pasangan. Sel orang lain hanya ditulis &ldquo;Terisi&rdquo;.</p>
+            <div className="max-md:-mx-4"><JadwalGrid grid={grid} peran="" cari="" meId={u.id} /></div>
+          </>
+        )}
+      </Card>
       {!mine.length && <Alert tone="blue">Belum ada jadwal terbit untuk 14 hari ke depan.</Alert>}
       <div className="space-y-3">
         {[...byDate.entries()].map(([date, list]) => (
@@ -46,6 +92,12 @@ export default async function JadwalSayaPage() {
                   <div>
                     <div className="font-medium">{fmtRange(s.mulai_at, s.selesai_at)} · {L.brandName(s.brand_id)} · {L.platformName(s.platform_id)}</div>
                     <div className="text-xs text-slate-500">{L.studioName(s.studio_id)} · {a.peran.toUpperCase()}{s.campaign_id ? " · kampanye" : ""}</div>
+                    {(() => {
+                      const ps = assignments.filter((x) => x.session_id === s.id && x.user_id !== u.id && isActiveAssignment(x));
+                      return ps.length ? (
+                        <div className="text-xs text-slate-600">Bersama: {ps.map((x, i) => <span key={x.id}>{i > 0 && ", "}<Link prefetch={false} href={`/orang/${x.user_id}`} className="text-link hover:underline">{L.userName(x.user_id)}</Link> ({x.peran.toUpperCase()})</span>)}</div>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="flex items-center gap-2">
                     <StatusBadge status={a.status} />

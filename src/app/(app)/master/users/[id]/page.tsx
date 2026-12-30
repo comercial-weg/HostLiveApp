@@ -3,12 +3,14 @@ import { decrypt } from "@/lib/crypto";
 import { requireUser } from "@/lib/auth";
 import { all, find } from "@/lib/db";
 import { loadLookups } from "@/lib/domain/common";
-import { USER_STATUS } from "@/lib/domain/master";
+import { TIER_OPTS, USER_STATUS } from "@/lib/domain/master";
+import { tierAt } from "@/lib/domain/payment";
+import { Avatar } from "@/components/icons";
 import { ROLE_CODES, ROLE_NAMES, can, hasRole } from "@/lib/rbac";
-import { fmtDate } from "@/lib/time";
+import { fmtDate, todayWib } from "@/lib/time";
 import { Card, Field, LinkBtn, PageHeader, StatusBadge, Table, Td, input, rupiah } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
-import { saveContractAction, saveUserAction } from "../actions";
+import { addTierAction, removeTierAction, saveContractAction, saveFotoAction, saveUserAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +27,10 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
   const p = user ? L.profile.get(user.id) : undefined;
   const contracts = user ? (await all("contracts")).filter((c) => c.user_id === user.id).sort((a, b) => b.mulai.localeCompare(a.mulai)) : [];
   const ro = !admin;
+  const hr = admin || hasRole(u, "hr");
+  const tiers = user ? (await all("worker_tiers")).filter((t) => t.user_id === user.id).sort((a, b) => b.berlaku_mulai.localeCompare(a.berlaku_mulai)) : [];
+  const hostFreelance = p?.jenis === "host" && p?.status_kerja === "freelance";
+  const tierNow = user ? tierAt(tiers, user.id, todayWib()) : "";
 
   return (
     <div className="space-y-4">
@@ -112,6 +118,64 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
         </fieldset>
         {admin && <Submit>{isNew ? "Buat akun" : "Simpan perubahan"}</Submit>}
       </Form>
+
+      {user && p && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card title="Foto profil">
+            <div className="flex items-center gap-4">
+              <Avatar nama={user.nama_panggilan || user.nama_lengkap} seed={user.id} foto={p.foto_profil || undefined} size="lg" />
+              <p className="text-xs text-slate-500">Foto tampil di detail host/OP dan jadwal. Gunakan foto wajah yang jelas (bukan foto live).</p>
+            </div>
+            {hr && (
+              <Form action={saveFotoAction} resetOnSuccess className="mt-3 flex flex-wrap items-end gap-2">
+                <input type="hidden" name="user_id" value={user.id} />
+                <input type="file" name="foto" accept="image/*" required className="text-sm" />
+                <Submit kind="secondary">{p.foto_profil ? "Ganti foto" : "Unggah foto"}</Submit>
+              </Form>
+            )}
+          </Card>
+          {hostFreelance && (
+            <Card title="Tier fee host freelance">
+              <p className="mb-2 text-sm">
+                Tier saat ini: <b>{tierNow ? `Tier ${tierNow}` : "belum diatur"}</b>
+                <span className="block text-xs text-slate-500">Nilai per jam tiap tier diatur di Data Master → Rate card. Fee sesi memakai tier yang berlaku pada tanggal sesi, jadi riwayat lama tidak berubah. Tanpa tier dipakai tarif host freelance &quot;Semua tier&quot;.</span>
+              </p>
+              <Table head={["Tier", "Berlaku mulai", "Catatan", ""]} empty={!tiers.length}>
+                {tiers.map((t) => (
+                  <tr key={t.id}>
+                    <Td>Tier {t.tier}</Td>
+                    <Td>{fmtDate(t.berlaku_mulai)}</Td>
+                    <Td className="text-xs">{t.catatan || "-"}</Td>
+                    <Td>
+                      {hr && (
+                        <Form action={removeTierAction} confirm="Hapus baris tier ini dari riwayat? Fee yang belum diajukan akan dihitung ulang memakai tier sebelumnya.">
+                          <input type="hidden" name="id" value={t.id} />
+                          <input type="hidden" name="user_id" value={user.id} />
+                          <Submit kind="ghost">Hapus</Submit>
+                        </Form>
+                      )}
+                    </Td>
+                  </tr>
+                ))}
+              </Table>
+              {hr && (
+                <Form action={addTierAction} resetOnSuccess className="mt-3 grid gap-3 border-t border-slate-100 pt-3 sm:grid-cols-3">
+                  <input type="hidden" name="user_id" value={user.id} />
+                  <Field label="Tier *">
+                    <select name="tier" required className={input} defaultValue="">
+                      <option value="" disabled>— pilih —</option>
+                      {TIER_OPTS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Berlaku mulai *"><input type="date" name="berlaku_mulai" required defaultValue={todayWib()} className={input} /></Field>
+                  <Field label="Catatan"><input name="catatan" className={input} placeholder="mis. naik tier hasil evaluasi" /></Field>
+                  <div className="sm:col-span-3"><Submit kind="secondary">Simpan tier</Submit></div>
+                </Form>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
 
       {user && (
         <Card title="Kontrak">

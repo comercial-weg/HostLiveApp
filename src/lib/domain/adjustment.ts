@@ -33,7 +33,13 @@ export const JENIS_ADJ = {
   insiden: { label: "Pelanggaran / insiden", uang: false, jam: false, rupiah: false },
   keberatan: { label: "Keberatan atas hitungan", uang: true, jam: true, rupiah: true },
   ubah_rekening: { label: "Perubahan rekening", uang: false, jam: false, rupiah: false },
+  // Revisi poin 15: diajukan Host in-house/OP sendiri dari sesi Payday/midnight sale.
+  lembur_payday: { label: "Lembur Payday / midnight sale", uang: true, jam: true, rupiah: false },
+  transport_payday: { label: "Transport Payday / midnight sale", uang: true, jam: false, rupiah: true },
 } as const;
+
+/** Jenis yang diajukan lewat form Payday, bukan form catatan manual umum. */
+export const JENIS_PAYDAY = new Set<string>(["lembur_payday", "transport_payday"]);
 export type JenisAdj = keyof typeof JENIS_ADJ;
 
 /** Field live_reports yang boleh dikoreksi lewat koreksi_tracker. */
@@ -198,7 +204,7 @@ export async function createAdjustment(u: SessionUser, input: NewAdjustment, act
     if (!own) throw new RuleError("Laporan ini bukan dari sesi orang yang dicatat");
     if (!allBrands && manager && !canSeeBrand(u, ses.brand_id)) throw new RuleError("Laporan ini bukan brand Anda");
   }
-  if (!input.membatalkan_id && input.jenis !== "keberatan" && !input.bukti_url) {
+  if (!input.membatalkan_id && input.jenis !== "keberatan" && input.jenis !== "transport_payday" && !input.bukti_url) {
     throw new RuleError("Bukti (foto, screenshot, atau chat) wajib diunggah");
   }
   if (["tambah_jam", "kurangi_jam", "tarif_khusus"].includes(input.jenis) && !input.assignment_id && !input.membatalkan_id) {
@@ -225,6 +231,11 @@ export async function createAdjustment(u: SessionUser, input: NewAdjustment, act
     throw new RuleError(meta.jam ? "Isi nilai jam" : "Isi nilai rupiah");
   }
   if (input.jenis === "sesi_tanpa_jadwal" && !input.data?.tanggal) throw new RuleError("Isi tanggal sesi");
+  if (JENIS_PAYDAY.has(input.jenis) && !input.membatalkan_id) {
+    if (!input.assignment_id) throw new RuleError("Pilih sesi Payday yang dijalani");
+    const dup = (await where("adjustments", (x) => x.jenis === input.jenis && x.assignment_id === input.assignment_id && ["diajukan", "disetujui"].includes(x.status) && !x.membatalkan_id, { fresh: true }));
+    if (dup.length) throw new RuleError(`Sesi ini sudah punya pengajuan ${jenisLabel(input.jenis).toLowerCase()} (${dup[0].nomor})`);
+  }
   return serialize("adjustment-nomor", async () => {
     const s = await getSettings();
     const existing = (await all("adjustments", { includeDeleted: true, fresh: true })).map((a) => a.nomor);
