@@ -512,6 +512,8 @@ export async function syncAccess(userId: string, roleCodes: RoleCode[], brands: 
 }
 
 export async function upsertProfile(userId: string, profile: Partial<Row<"worker_profiles">>, actor: Actor) {
+  // Spesifikasi H5: setiap host/OP wajib berstatus karyawan (inhouse) atau freelance.
+  if (profile.status_kerja !== undefined && !["freelance", "inhouse"].includes(profile.status_kerja)) throw new RuleError("Status kerja wajib dipilih: karyawan atau freelance.");
   const ex = (await all("worker_profiles", { fresh: true })).find((p) => p.user_id === userId);
   const { id: _id, ...rest } = profile;
   void _id;

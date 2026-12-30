@@ -180,12 +180,18 @@ export async function computeRoas(u: SessionUser, f: RoasFilter, me?: Pick<Row<"
     const h = host(id);
     h.biaya[kode] = (h.biaya[kode] ?? 0) + v;
   };
-  // GMV per host: sesi multi-host dibagi rata ke host aktifnya.
+  // GMV per host (Spesifikasi H3): sesi multi-host dibagi sesuai porsi jam di jadwal, lalu jam absen, lalu rata.
+  const logsAll = new Map<string, Row<"attendance_logs">[]>();
+  for (const l of ctx.logs) logsAll.set(l.assignment_id, [...(logsAll.get(l.assignment_id) ?? []), l]);
   for (const s of sessions) {
     const g = gmvSesi.get(s.id);
     if (!g) continue;
     const hosts = ctx.assignments.filter((a) => a.session_id === s.id && a.peran === "host" && isActiveAssignment(a));
-    for (const a of hosts) host(a.user_id).gmv += g / hosts.length;
+    const porsi = hosts.map((a) => a.porsi_jam ?? 0);
+    const absen = hosts.map((a) => menitHadir(logsAll.get(a.id) ?? []) ?? 0);
+    const basis = porsi.some((v) => v > 0) ? porsi : absen.some((v) => v > 0) ? absen : hosts.map(() => 1);
+    const tot = basis.reduce((t, v) => t + v, 0) || 1;
+    hosts.forEach((a, i) => (host(a.user_id).gmv += (g * basis[i]) / tot));
   }
 
   // ── Gaji host karyawan ────────────────────────────────────────────────────

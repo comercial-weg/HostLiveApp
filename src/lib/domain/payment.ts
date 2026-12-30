@@ -1,4 +1,5 @@
 import "server-only";
+import { activeLocks, lockKey } from "./data-status";
 import { Actor, RuleError, all, find, findOrThrow, insert, insertMany, nowIso, serialize, update, updateWhere, Row, NewRow } from "../db";
 import { SessionUser, canSeeBrand, hasRole } from "../rbac";
 import { getSettings, parseRange } from "../settings";
@@ -58,7 +59,7 @@ export function canFinance(u: SessionUser) {
 // ── Konteks ────────────────────────────────────────────────────────────────
 
 export async function loadCtx() {
-  const [L, sessions, assignments, logs, reports, rates, campaigns, settings, adjustments, tiers] = await Promise.all([
+  const [L, sessions, assignments, logs, reports, rates, campaigns, settings, adjustments, tiers, locks] = await Promise.all([
     loadLookups(),
     all("live_sessions"),
     all("session_assignments"),
@@ -69,8 +70,10 @@ export async function loadCtx() {
     getSettings(),
     all("adjustments"),
     all("worker_tiers"),
+    all("data_locks"),
   ]);
   return {
+    locked: activeLocks(locks),
     L,
     sessions,
     session: new Map(sessions.map((s) => [s.id, s])),
@@ -102,6 +105,9 @@ export function eligibilityReasons(a: Row<"session_assignments">, ctx: Ctx): str
   const rep = ctx.reportBySession.get(a.session_id);
   if (!rep || rep.status !== "diverifikasi") reasons.push(`laporan sesi ${rep ? rep.status.replace(/_/g, " ") : "belum diisi"}`);
   if (!reasons.length && !a.durasi_bayar_menit) reasons.push("durasi bayar belum dihitung");
+  // Spesifikasi F2/D1: bila diaktifkan, hanya sesi yang datanya final (minggu dikunci) yang dibayar.
+  const s = ctx.session.get(a.session_id);
+  if (ctx.settings.bayar_wajib_final === "ya" && s && !ctx.locked.has(lockKey(s.brand_id, s.tanggal))) reasons.push("data sesi belum final (minggu belum dikunci di Status data)");
   return reasons;
 }
 

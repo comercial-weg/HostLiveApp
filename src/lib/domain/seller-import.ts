@@ -1,4 +1,5 @@
 import "server-only";
+import { TOLERANSI_KROSCEK, loadLocks, lockKey } from "./data-status";
 import * as XLSX from "xlsx";
 import { Actor, Row, RuleError, all, insert, nowIso, update } from "../db";
 import { getSettings } from "../settings";
@@ -195,7 +196,7 @@ export function parseStart(dateV: unknown, timeV?: unknown): string | null {
 
 // ── Pembacaan file dan pencocokan ─────────────────────────────────────────
 
-export type MatchStatus = "valid" | "selisih" | "baru" | "tidak_cocok" | "ganda" | "tidak_terbaca";
+export type MatchStatus = "valid" | "selisih" | "baru" | "tidak_cocok" | "ganda" | "tidak_terbaca" | "terkunci";
 
 export type ImportRow = {
   baris: number;
@@ -239,13 +240,20 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
   const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
   const fieldOf = (h: string) => Object.entries(mapping).find(([, aliases]) => aliases.includes(h))?.[0] ?? null;
   const hi = aoa.slice(0, 10).findIndex((r) => r.map(norm).some((h) => { const f = fieldOf(h); return f === "waktu_mulai" || f === "tanggal"; }));
+  if (hi < 0) {
+    // Spesifikasi U3: file salah jenis ditolak dengan pesan jelas.
+    const top = aoa.slice(0, 10).flatMap((row) => row.map(norm)).filter(Boolean);
+    if (top.filter((h) => /video/.test(h)).length >= 2 || top.some((h) => /judul video|video title|video id|id video/.test(h))) {
+      throw new RuleError("Ini data video, bukan data LIVE. Unggah file Live List/Live Analysis dari menu LIVE di Seller Center.");
+    }
+  }
   if (hi < 0) throw new RuleError(`Kolom waktu mulai tidak ditemukan. Kolom yang dikenali untuk ${kind === "shopee" ? "Shopee" : "TikTok"}: ${mapping.waktu_mulai.join(", ")}. Sesuaikan pemetaan kolom di Pengaturan bila nama kolom di file berbeda.`);
   const header = aoa[hi].map(norm);
   const kolom = header.map((h) => ({ header: h, field: h ? fieldOf(h) : null })).filter((k) => k.header);
   const col = (field: string) => header.findIndex((h) => fieldOf(h) === field);
   const cStart = col("waktu_mulai"), cDate = col("tanggal"), cTime = col("jam_mulai"), cDur = col("durasi");
 
-  const [sessions, reports] = await Promise.all([all("live_sessions", { fresh: true }), all("live_reports", { fresh: true })]);
+  const [sessions, reports, locked] = await Promise.all([all("live_sessions", { fresh: true }), all("live_reports", { fresh: true }), loadLocks()]);
   const cands = sessions.filter((s) => s.brand_id === brandId && s.platform_id === platformId && s.status !== "batal");
   const repBySession = new Map(reports.map((r) => [r.session_id, r]));
   const used = new Map<string, number>();
@@ -283,6 +291,11 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
       return;
     }
     used.set(s.id, baris);
+    // Spesifikasi D1: unggah ulang hanya sebelum koordinator mengunci minggu itu.
+    if (locked.has(lockKey(s.brand_id, s.tanggal))) {
+      rows.push({ baris, status: "terkunci", mulai, session_id: s.id, sesi, values, durasi_menit: durasi, diff: [], pesan: "Minggu ini sudah dikunci (data final). Buka kunci dulu untuk mengunggah ulang." });
+      return;
+    }
     const rep = repBySession.get(s.id);
     const hasNumbers = rep && REPORT_FIELDS.some((f) => rep[f.key as keyof typeof rep] !== null && rep[f.key as keyof typeof rep] !== undefined);
     if (!rep || !hasNumbers) {
@@ -295,16 +308,22 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
     rows.push({ baris, status: diff.length ? "selisih" : "valid", mulai, session_id: s.id, sesi, report_id: rep.id, values, durasi_menit: durasi, diff });
   });
 
-  const ringkasan = { valid: 0, selisih: 0, baru: 0, tidak_cocok: 0, ganda: 0, tidak_terbaca: 0 } as Record<MatchStatus, number>;
+  const ringkasan = { valid: 0, selisih: 0, baru: 0, tidak_cocok: 0, ganda: 0, tidak_terbaca: 0, terkunci: 0 } as Record<MatchStatus, number>;
   for (const r of rows) ringkasan[r.status]++;
   return { kind, kolom, rows, ringkasan };
 }
 
 /** Menerapkan hasil pratinjau: selisih diperbarui (acuan final file), baru dibuat. */
-export async function applyImport(preview: ImportPreview, fileUrl: string, fileName: string, actor: Actor) {
+export async function applyImport(preview: ImportPreview, fileUrl: string, fileName: string, actor: Actor, meta: { hash?: string; brand_id?: string; platform_id?: string } = {}) {
   const sessions = new Map((await all("live_sessions", { fresh: true })).map((s) => [s.id, s]));
-  let diperbarui = 0, dibuat = 0;
+  const reports = new Map((await all("live_reports", { fresh: true })).map((x) => [x.id, x]));
+  let diperbarui = 0, dibuat = 0, selisihBesar = 0;
   for (const r of preview.rows) {
+    // O2: angka yang sama dengan file → terverifikasi.
+    if (r.status === "valid" && r.report_id && reports.get(r.report_id)?.status_data !== "terverifikasi") {
+      await update("live_reports", r.report_id, { status_data: "terverifikasi" }, actor, `kroscek file (${fileName}): cocok`);
+      continue;
+    }
     if (r.status !== "selisih" && r.status !== "baru") continue;
     const s = sessions.get(r.session_id!);
     if (!s) continue;
@@ -316,13 +335,20 @@ export async function applyImport(preview: ImportPreview, fileUrl: string, fileN
     if (r.status === "selisih" && r.report_id) {
       const patch = Object.fromEntries(r.diff.map((d) => [d.field, d.baru])) as Partial<Row<"live_reports">>;
       const ket = r.diff.map((d) => `${d.field} ${d.lama ?? "-"}→${d.baru}`).join(", ");
-      await update("live_reports", r.report_id, { ...patch, sumber: "seller_center" }, actor, `impor seller center (${fileName}): ${ket}`.slice(0, 480));
+      // O2/O5: angka final dari file. Selisih di atas toleransi 1% (angka TikTok dibulatkan) dicek koordinator.
+      // Isian yang sebelumnya kosong hanya dilengkapi, bukan selisih.
+      const beda = r.diff.filter((d) => d.lama !== null && Math.abs(d.baru - d.lama) > Math.max(1, Math.abs(d.baru) * TOLERANSI_KROSCEK));
+      const besar = beda.length > 0;
+      if (besar) selisihBesar++;
+      const sebelum = Object.fromEntries(beda.map((d) => [d.field, d.lama]));
+      await update("live_reports", r.report_id, { ...patch, sumber: "seller_center", status_data: besar ? "selisih" : "terverifikasi", angka_sebelum_file: besar ? sebelum : null }, actor, `impor seller center (${fileName}): ${ket}`.slice(0, 480));
       diperbarui++;
     } else if (r.status === "baru") {
       const data: Partial<Row<"live_reports">> = {
         ...(r.values as Partial<Row<"live_reports">>),
         ...aktual,
         sumber: "seller_center",
+        status_data: "terverifikasi",
         status: "diverifikasi",
         verified_by: actor?.id ?? "",
         verified_at: nowIso(),
@@ -334,12 +360,13 @@ export async function applyImport(preview: ImportPreview, fileUrl: string, fileN
       dibuat++;
     }
   }
-  const gagal = preview.rows.filter((r) => ["tidak_cocok", "ganda", "tidak_terbaca"].includes(r.status));
+  const gagal = preview.rows.filter((r) => ["tidak_cocok", "ganda", "tidak_terbaca", "terkunci"].includes(r.status));
   await insert("data_imports", {
     jenis: `seller_center_${preview.kind}`, file_url: fileUrl, jumlah_baris: preview.rows.length,
     baris_berhasil: diperbarui + dibuat + preview.ringkasan.valid, baris_gagal: gagal.length,
-    catatan_error: { ringkasan: preview.ringkasan, diperbarui, dibuat, gagal: gagal.slice(0, 50).map((g) => ({ baris: g.baris, pesan: g.pesan })) },
+    catatan_error: { ringkasan: preview.ringkasan, diperbarui, dibuat, selisihBesar, gagal: gagal.slice(0, 50).map((g) => ({ baris: g.baris, pesan: g.pesan, mulai: g.mulai ?? "", status: g.status })) },
     diimpor_oleh: actor?.id ?? "",
+    hash_isi: meta.hash ?? "", brand_id: meta.brand_id ?? "", platform_id: meta.platform_id ?? "",
   }, actor);
-  return { diperbarui, dibuat, valid: preview.ringkasan.valid, gagal: gagal.length };
+  return { diperbarui, dibuat, selisihBesar, valid: preview.ringkasan.valid, gagal: gagal.length };
 }

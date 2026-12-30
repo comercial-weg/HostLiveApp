@@ -11,6 +11,7 @@ const STATUS: Record<string, { label: string; tone: "green" | "amber" | "blue" |
   tidak_cocok: { label: "Tidak cocok", tone: "red" },
   ganda: { label: "Ganda", tone: "red" },
   tidak_terbaca: { label: "Tidak terbaca", tone: "red" },
+  terkunci: { label: "Minggu dikunci", tone: "gray" },
 };
 
 const rp = (n: number | null) => (n === null ? "-" : n.toLocaleString("id-ID", { maximumFractionDigits: 2 }));
