@@ -166,3 +166,13 @@ src/app/(app)/       halaman per modul
 - **Filter "tanpa payday & twindate" (L4)**: di leaderboard (menghitung ulang peringkat) dan filter "Jenis live" dashboard. Tampilan awal tetap semua sesi; leaderboard yang dibekukan selalu memakai semua sesi.
 - **Skor host (L7–L9)**: GPM = GMV / penonton × 1.000, konversi = pesanan / penonton (berlaku juga di dashboard). GMV/jam, GPM, dan konversi dibandingkan dulu dengan rata-rata platformnya, lalu digabung tertimbang jam live per platform. Poin = bobot × (nilai host / rata-rata platform) / 2, maksimal sebesar bobot. Ketepatan, kehadiran, laporan lengkap = bobot × persentase. QC belum ada datanya, jadi skor dinormalkan ke 100.
 - **Kehadiran (K1–K3)**: kehadiran = sesi hadir / sesi terjadwal, izin disetujui dan tukar jadwal resmi tidak dihitung. Ketepatan hanya dari sesi yang dihadiri.
+
+### Spesifikasi Aplikasi, kelompok 4: menu Finance & HR, alur bayaran
+
+- **Menu (F1):** grup sidebar **Finance** (Rekap & Pengajuan Bayar, Transport & Makan, Penyesuaian, Slip & Unduhan) dan **HR** (`/hr/host`, `/hr/kontrak`, `/hr/tier`, `/hr/kehadiran`, `/hr/riwayat`). Menu HR terbuka untuk HR, Koordinator live, Manager, Super Admin; Finance tidak.
+- **Alur status (FN2–FN4):** Draf → Diajukan → (Dikembalikan) → Disetujui → Dibayar, dipetakan dari status rinci yang sudah ada (`src/lib/domain/payment-tahap.ts`). Finance bisa **mengembalikan** pengajuan dengan catatan wajib (`returnRequest`): pengajuan jadi `ditolak`, periode kembali `direview`, pengaju diberi notifikasi `pembayaran_dikembalikan`.
+- **Pengaju tidak bisa menyetujui pengajuannya sendiri** (Super Admin juga tidak), termasuk bila ia tercatat sebagai penandatangan, dan lewat jalur tanda tangan basah. Akun yang hanya HR tidak bisa menyetujui pembayaran.
+- **FN6:** penyesuaian yang disetujui tetapi tanggalnya jatuh di periode yang sudah diajukan/dibayar masuk ke periode terbuka berikutnya (yang paling awal, jenis sama).
+- **FN7:** host melihat slipnya sendiri hanya setelah pembayarannya berstatus Dibayar; pengelola tetap bisa melihat lebih dulu. Halaman Slip & Unduhan berisi slip per orang dan Excel per pengajuan.
+- **HR2:** kontrak bisa diberi file (PDF/foto); cron harian mengirim pengingat 30 dan 7 hari sebelum kontrak habis (sekali per batas).
+- **HR4/HR5:** rekap hadir/terlambat/izin/tanpa izin (izin menunggu dihitung terpisah) dan riwayat perubahan tarif, tier, kontrak, bayaran dari log audit (hanya-baca).

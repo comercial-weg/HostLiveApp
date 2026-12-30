@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { actorOf, requireUser } from "@/lib/auth";
 import { ActionResult, safe, str } from "@/lib/action";
 import { saveFile } from "@/lib/storage";
-import { WET_FILE_MAX, WET_FILE_TYPES, advancePeriod, approveWetSignature, canFinance, computePeriod, createPeriod, decideRequest, markPaid, submitPeriod } from "@/lib/domain/payment";
+import { WET_FILE_MAX, WET_FILE_TYPES, advancePeriod, approveWetSignature, canFinance, computePeriod, createPeriod, decideRequest, markPaid, returnRequest, submitPeriod } from "@/lib/domain/payment";
 
 export const createPeriodAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser();
@@ -40,6 +40,14 @@ export const decideAction = safe(async (_p: ActionResult | null, fd: FormData) =
   await decideRequest(u, str(fd, "request_id"), str(fd, "keputusan") === "tolak" ? "tolak" : "setuju", str(fd, "catatan"), await actorOf(u));
   revalidatePath("/pembayaran", "layout");
   return { ok: true, message: "Keputusan tersimpan." };
+});
+
+/** FN3: Finance mengembalikan pengajuan ke koordinator dengan catatan. */
+export const returnAction = safe(async (_p: ActionResult | null, fd: FormData) => {
+  const u = await requireUser();
+  await returnRequest(u, str(fd, "request_id"), str(fd, "catatan"), await actorOf(u));
+  revalidatePath("/pembayaran", "layout");
+  return { ok: true, message: "Pengajuan dikembalikan ke koordinator." };
 });
 
 export const paidAction = safe(async (_p: ActionResult | null, fd: FormData) => {

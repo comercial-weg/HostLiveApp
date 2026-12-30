@@ -42,6 +42,7 @@ export const DEFAULT_TEMPLATES: Record<string, { judul: string; isi: string }> =
   approval_menunggu: { judul: "Menunggu persetujuan", isi: "{dokumen} menunggu persetujuan Anda." },
   fee_dihitung: { judul: "Fee dihitung", isi: "Fee periode {periode} sudah dihitung. Mohon cek dan konfirmasi." },
   fee_dibayar: { judul: "Fee dibayar", isi: "Fee periode {periode} sebesar {nominal} sudah dibayar." },
+  pembayaran_dikembalikan: { judul: "Pengajuan bayar dikembalikan", isi: "Finance mengembalikan {dokumen}: {catatan}. Perbaiki lalu ajukan ulang." },
   artikel_wajib_baca: { judul: "Artikel wajib baca", isi: "Ada artikel wajib baca: {judul}." },
   kontrak_akan_habis: { judul: "Kontrak akan habis", isi: "Kontrak {nama} berakhir {tanggal}." },
   kendala_checklist: { judul: "Kendala sebelum live", isi: "Kendala di sesi {sesi}: {kendala}" },

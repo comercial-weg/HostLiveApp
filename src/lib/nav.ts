@@ -7,6 +7,11 @@ export function canApprove(u: SessionUser) {
   return hasRole(u, "super_admin", "manager", "koordinator", "brand_approval", "finance", "hr", "signatory");
 }
 
+/** Menu HR: HR, Koordinator live (sementara memegang tugas HR), Manager, Super Admin. */
+export function canHr(u: SessionUser) {
+  return hasRole(u, "super_admin", "manager", "koordinator", "hr");
+}
+
 /** Host/OP murni (tanpa peran pengelola): beranda = Hari Saya. */
 export function isWorkerOnly(u: SessionUser) {
   return isHostOrOp(u) && !isManagerial(u) && !hasRole(u, "signatory");
@@ -69,6 +74,7 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
   const f = (feature: Feature, level = "L") => can(u, feature, level);
   const worker = isHostOrOp(u);
   const mgr = hasRole(u, "super_admin", "manager", "koordinator", "brand_approval");
+  const hr = canHr(u);
   // Sidebar dikelompokkan per fungsi (Dokumen Revisi poin 8). `icon` adalah
   // nama ikon di src/components/nav-links.tsx (satu ikon per fungsi).
   const groups: { group: string; items: (NavItem | false)[] }[] = [
@@ -103,14 +109,28 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
       items: [
         canApprove(u) && { href: "/approval", label: "Pusat Approval", icon: "approval" },
         mgr && f("pengajuan") && { href: "/pengajuan", label: "Pengajuan Izin & Tukar", icon: "pengajuan" },
-        f("adjustment") && { href: "/penyesuaian", label: "Catatan Manual", icon: "catatan" },
       ],
     },
     {
-      group: "Fee & Pembayaran",
+      // Spesifikasi F1 / FN1–FN7: menu Finance (sementara tugasnya dipegang Koordinator live).
+      group: "Finance",
       items: [
-        hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr", "signatory", "brand_approval") && { href: "/pembayaran", label: "Pembayaran", icon: "pembayaran" },
+        hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr", "signatory", "brand_approval") && { href: "/pembayaran", label: "Rekap & Pengajuan Bayar", icon: "pembayaran" },
+        f("adjustment") && !worker && { href: "/finance/transport", label: "Transport & Makan", icon: "transport" },
+        f("adjustment") && { href: "/penyesuaian", label: "Penyesuaian (Catatan Manual)", icon: "catatan" },
+        hasRole(u, "super_admin", "manager", "koordinator", "finance") && { href: "/finance/slip", label: "Slip & Unduhan", icon: "slip" },
         hasRole(u, "host_freelance", "op_freelance", "host_inhouse", "op_inhouse") && { href: "/saya/fee", label: "Fee Saya", icon: "fee", mobile: true },
+      ],
+    },
+    {
+      // Spesifikasi F1 / HR1–HR5: menu HR.
+      group: "HR",
+      items: [
+        hr && { href: "/hr/host", label: "Data Host", icon: "host" },
+        hr && { href: "/hr/kontrak", label: "Kontrak", icon: "kontrak" },
+        hr && { href: "/hr/tier", label: "Tier & Tarif", icon: "tier" },
+        hr && { href: "/hr/kehadiran", label: "Kehadiran & Izin", icon: "kehadiran" },
+        hr && { href: "/hr/riwayat", label: "Riwayat Perubahan", icon: "riwayat" },
       ],
     },
     {

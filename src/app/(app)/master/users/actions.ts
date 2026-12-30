@@ -53,6 +53,14 @@ export const saveUserAction = safe(async (_p: ActionResult | null, fd: FormData)
 export const saveContractAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser();
   const userId = str(fd, "user_id");
+  // Spesifikasi HR2: file kontrak (PDF/foto) disimpan bersama kontraknya.
+  const file = fd.get("file_kontrak");
+  let file_pdf: string | undefined;
+  if (file instanceof File && file.size) {
+    if (file.size > 10 * 1024 * 1024) throw new RuleError("File kontrak maksimal 10 MB.");
+    if (!/pdf|image\//.test(file.type)) throw new RuleError("File kontrak harus PDF atau gambar.");
+    file_pdf = await saveFile(Buffer.from(await file.arrayBuffer()), `kontrak-${userId}-${file.name}`, file.type);
+  }
   await saveContract(
     u,
     userId,
@@ -65,6 +73,7 @@ export const saveContractAction = safe(async (_p: ActionResult | null, fd: FormD
       selesai: str(fd, "selesai"),
       status: str(fd, "status") || "aktif",
       ditandatangani_at: str(fd, "ditandatangani") ? new Date(str(fd, "ditandatangani") + "T00:00:00+07:00").toISOString() : "",
+      ...(file_pdf ? { file_pdf } : {}),
     },
     await actorOf(u),
   );

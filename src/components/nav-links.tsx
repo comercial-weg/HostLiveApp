@@ -7,6 +7,7 @@ import { cx } from "./ui";
 import {
   Home, Bell, CalendarDays, LayoutGrid, CalendarCheck, FileSignature, Video, Clock, Activity, TrendingUp, Trophy,
   NotebookPen, Banknote, Wallet, Database, Package, ScrollText, Circle, Sun, User, ClipboardList, CircleCheck, Inbox, Menu, X,
+  Users, FileText, BadgePercent, UserCheck, History, Receipt, Bus,
   type LucideIcon,
 } from "lucide-react";
 
@@ -15,6 +16,7 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   sesi: Video, absensi: Clock, tracker: Activity, dashboard: TrendingUp, leaderboard: Trophy, catatan: NotebookPen,
   pembayaran: Banknote, fee: Wallet, master: Database, produk: Package, audit: ScrollText,
   harisaya: Sun, profil: User, laporan: ClipboardList, verifikasi: CircleCheck, approval: Inbox, lainnya: Menu,
+  host: Users, kontrak: FileText, tier: BadgePercent, kehadiran: UserCheck, riwayat: History, slip: Receipt, transport: Bus,
 };
 
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
