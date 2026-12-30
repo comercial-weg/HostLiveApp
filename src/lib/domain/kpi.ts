@@ -45,7 +45,9 @@ export const kpiDef = (key: string) => KPI_DEFS.find((k) => k.key === key) ?? (k
 
 /** Jenis live (filter "Live Type"): hari biasa atau jenis kampanye. */
 export const JENIS_LIVE: [string, string][] = [
-  ["biasa", "Hari biasa"],
+  ["reguler", "Tanpa payday & twindate"],
+  ["event", "Payday & twindate saja"],
+  ["biasa", "Hari biasa (tanpa kampanye)"],
   ["kampanye", "Semua kampanye"],
   ["payday", "Payday"],
   ["double_date", "Twindate / double date"],

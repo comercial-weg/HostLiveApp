@@ -16,7 +16,7 @@ const GROUPS: { title: string; keys: SettingKey[] }[] = [
   { title: "Pembayaran dan catatan manual", keys: ["jam_additional", "adjustment_batas_jam_koordinator", "adjustment_batas_rupiah_koordinator"] },
   { title: "Lembur & transport karyawan", keys: ["batas_lembur_brand", "batas_lembur_default", "libur_nasional", "tarif_lembur_estimasi", "transport_payday_rupiah", "makan_payday_rupiah", "transport_otomatis_kampanye"] },
   { title: "Tier fee host freelance", keys: ["nama_tier", "syarat_tier"] },
-  { title: "Leaderboard", keys: ["bobot_leaderboard_host", "bobot_leaderboard_op", "leaderboard_min_jam_host", "leaderboard_min_sesi_op"] },
+  { title: "Leaderboard", keys: ["bobot_leaderboard_host", "bobot_leaderboard_op", "leaderboard_min_jam_host", "leaderboard_min_sesi_op", "tanggal_payday", "twindate_otomatis"] },
   { title: "Impor Seller Center", keys: ["impor_toleransi_menit", "pemetaan_impor_seller_center"] },
 ];
 
@@ -49,7 +49,7 @@ export default async function SettingsPage() {
                       <select name={k} defaultValue={s[k]} className={input}>
                         {["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"].map((h, i) => <option key={i} value={i}>{h}</option>)}
                       </select>
-                    ) : k === "transport_otomatis_kampanye" ? (
+                    ) : k === "transport_otomatis_kampanye" || k === "twindate_otomatis" ? (
                       <select name={k} defaultValue={s[k]} className={input}>
                         <option value="tidak">tidak</option>
                         <option value="ya">ya</option>

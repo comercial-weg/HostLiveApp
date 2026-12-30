@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { EventBadge } from "@/components/event-badge";
 import { emptySlots, filterQuery, loadRaw, parseFilters, sessionRows, slotStats, summarize, viewMode } from "@/lib/domain/analytics";
 import { sessionLabel } from "@/lib/domain/common";
 import { Card, PageHeader, StatusBadge, Table, Td, num, pct, rupiah, cx } from "@/components/ui";
@@ -51,7 +52,10 @@ export default async function DrillDown({ searchParams }: { searchParams: Promis
         <Table head={["Sesi", "Host / OP", "Status sesi", "Laporan", "GMV", "Views", "Pesanan", "GMV/jam", "Indeks slot", "Konversi"]} empty={!rows.length}>
           {rows.map((x) => (
             <tr key={x.s.id}>
-              <Td><Link prefetch={false} className="text-link hover:underline" href={personal ? `/sesi/${x.s.id}/laporan` : `/tracker/${x.s.id}`}>{sessionLabel(x.s, L)}</Link></Td>
+              <Td>
+                <Link prefetch={false} className="text-link hover:underline" href={personal ? `/sesi/${x.s.id}/laporan` : `/tracker/${x.s.id}`}>{sessionLabel(x.s, L)}</Link>
+                {x.event && <EventBadge label={x.event} />}
+              </Td>
               <Td className="text-xs">{x.asg.map((a) => `${L.userName(a.user_id)}${a.peran === "op" ? " (OP)" : ""}`).join(", ") || "-"}</Td>
               <Td><StatusBadge status={x.s.status} /></Td>
               <Td><StatusBadge status={x.r?.status ?? "belum_diisi"} /></Td>

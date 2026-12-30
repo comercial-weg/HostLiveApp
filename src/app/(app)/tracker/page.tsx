@@ -3,7 +3,10 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { all, Row } from "@/lib/db";
 import { hasRole } from "@/lib/rbac";
+import { getSettings } from "@/lib/settings";
 import { loadLookups, sessionLabel } from "@/lib/domain/common";
+import { EventLabel, eventLabel, eventRules } from "@/lib/domain/event-label";
+import { EventBadge } from "@/components/event-badge";
 import { activeAssignments, computeMetrics, isTrackerVerifier, reconciliations, sessionsMissingReport, slotAverages, slotKey } from "@/lib/domain/tracker";
 import { Card, PageHeader, StatusBadge, Table, Td, input, num, pct, rupiah, cx, chip, chipRow, btn } from "@/components/ui";
 import { AutoForm } from "@/components/auto-form";
@@ -30,9 +33,11 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
   const brand = sp.brand ?? "";
   const from = sp.from || addDays(todayWib(), -13);
   const to = sp.to || todayWib();
-  const [L, sessions, reports, assignments, evidence] = await Promise.all([
-    loadLookups(), all("live_sessions"), all("live_reports"), all("session_assignments"), all("report_evidence"),
+  const [L, sessions, reports, assignments, evidence, campaigns, settings] = await Promise.all([
+    loadLookups(), all("live_sessions"), all("live_reports"), all("session_assignments"), all("report_evidence"), all("campaigns"), getSettings(),
   ]);
+  const cj = new Map(campaigns.map((c) => [c.id, c.jenis]));
+  const rules = eventRules(settings);
   const sesMap = new Map(sessions.map((s) => [s.id, s]));
   const avg = slotAverages(reports, sesMap);
   const brands = L.brands.filter((b) => u.brandIds === "all" || u.brandIds.includes(b.id));
@@ -88,7 +93,7 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
                 return (
                   <tr key={r.id}>
                     <Td>{verifier && r.status === "diajukan" && <input type="checkbox" name="report_id" value={r.id} className="h-4 w-4 accent-link" />}</Td>
-                    <Td><Link prefetch={false} href={`/tracker/${s.id}`} className="text-link hover:underline">{sessionLabel(s, L)}</Link></Td>
+                    <Td><Link prefetch={false} href={`/tracker/${s.id}`} className="text-link hover:underline">{sessionLabel(s, L)}</Link><EventBadge label={eventLabel(s, cj, rules)} /></Td>
                     <Td className="text-xs">{asg.map((a) => `${L.userName(a.user_id)}${a.peran === "op" ? " (OP)" : ""}`).join(", ")}</Td>
                     <Td className="tabular-nums">{rupiah(r.gmv)}</Td>
                     <Td className="tabular-nums">{num(r.views)}</Td>
@@ -112,7 +117,7 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
         </Card>
       )}
 
-      {tab === "belum" && <MissingReports u={u} verifier={verifier} brand={brand} L={L} reports={reports} assignments={assignments} />}
+      {tab === "belum" && <MissingReports u={u} verifier={verifier} brand={brand} L={L} reports={reports} assignments={assignments} label={(x) => eventLabel(x, cj, rules)} />}
       {tab === "rekonsiliasi" && <Reconciliation u={u} verifier={verifier} L={L} brands={brands} />}
     </div>
   );
@@ -121,7 +126,7 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
 type U = Awaited<ReturnType<typeof requireUser>>;
 type LK = Awaited<ReturnType<typeof loadLookups>>;
 
-async function MissingReports({ u, verifier, brand, L, reports, assignments }: { u: U; verifier: boolean; brand: string; L: LK; reports: Row<"live_reports">[]; assignments: Row<"session_assignments">[] }) {
+async function MissingReports({ u, verifier, brand, L, reports, assignments, label }: { u: U; verifier: boolean; brand: string; L: LK; reports: Row<"live_reports">[]; assignments: Row<"session_assignments">[]; label: (s: Row<"live_sessions">) => EventLabel }) {
     const missing = (await sessionsMissingReport(u)).filter((s) => !brand || s.brand_id === brand);
     const repBy = new Map(reports.map((r) => [r.session_id, r]));
     return (
@@ -131,7 +136,7 @@ async function MissingReports({ u, verifier, brand, L, reports, assignments }: {
             {missing.map((s) => (
               <tr key={s.id}>
                 <Td>{verifier && <input type="checkbox" name="session_id" value={s.id} defaultChecked className="h-4 w-4 accent-link" />}</Td>
-                <Td><Link prefetch={false} className="text-link hover:underline" href={`/sesi/${s.id}/laporan`}>{sessionLabel(s, L)}</Link></Td>
+                <Td><Link prefetch={false} className="text-link hover:underline" href={`/sesi/${s.id}/laporan`}>{sessionLabel(s, L)}</Link><EventBadge label={label(s)} /></Td>
                 <Td className="text-xs">{activeAssignments(assignments, s.id).map((a) => L.userName(a.user_id)).join(", ")}</Td>
                 <Td>{fmtDateTime(s.selesai_at)}</Td>
                 <Td><StatusBadge status={repBy.get(s.id)?.status ?? "belum_diisi"} /></Td>

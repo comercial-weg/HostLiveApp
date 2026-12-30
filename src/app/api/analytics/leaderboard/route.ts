@@ -9,7 +9,8 @@ export async function GET(req: Request) {
   if (!u || !can(u, "leaderboard")) return new Response("Forbidden", { status: 403 });
   const sp = spObj(req.url);
   const bulan = /^\d{4}-\d{2}$/.test(sp.bulan ?? "") ? sp.bulan : todayWib().slice(0, 7);
-  const lb = await leaderboardWithRising(bulan, sp.brand ?? "");
+  const reguler = sp.sesi === "reguler";
+  const lb = await leaderboardWithRising(bulan, sp.brand ?? "", { reguler });
   const detail = isManagerial(u);
   const out = [...lb.host, ...lb.op].map((r) => ({
     Peran: r.peran.toUpperCase(), Peringkat: r.peringkat || "-", Nama: r.nama, Skor: r2(r.skor, 1), "Memenuhi syarat": r.memenuhi ? "ya" : "tidak",
@@ -19,9 +20,10 @@ export async function GET(req: Request) {
       ? {
           GMV: r.info?.gmv ?? 0, "GMV/jam": r2(r.info?.gmv_jam ?? null, 0), "GMV/sesi": r2(r.info?.gmv_sesi ?? null, 0),
           "CTR %": r2((r.info?.ctr ?? null) === null ? null : r.info!.ctr! * 100, 2), "CO Rate %": r2((r.info?.co_rate ?? null) === null ? null : r.info!.co_rate! * 100, 2), ATV: r2(r.info?.atv ?? null, 0),
-          ...Object.fromEntries(Object.entries(r.komponen).map(([k, v]) => [k, r2(v, 1)])),
+          ...Object.fromEntries(Object.entries(r.komponen).map(([k, v]) => [`poin ${k}`, r2(v, 1)])),
+          ...Object.fromEntries(Object.entries(r.nilai ?? {}).map(([k, v]) => [`nilai ${k} %`, r2(v, 0)])),
         }
       : {}),
   }));
-  return xlsxResponse(out, `Leaderboard ${bulan}`, `leaderboard_${bulan}${sp.brand ? "_" + sp.brand : ""}.xlsx`);
+  return xlsxResponse(out, `Leaderboard ${bulan}`, `leaderboard_${bulan}${sp.brand ? "_" + sp.brand : ""}${reguler ? "_reguler" : ""}.xlsx`);
 }
