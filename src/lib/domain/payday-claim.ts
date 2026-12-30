@@ -2,93 +2,87 @@ import "server-only";
 import { Actor, RuleError, all } from "../db";
 import type { Row } from "../db";
 import { SessionUser } from "../rbac";
-import { addDays, todayWib, wibParts } from "../time";
-import { loadLookups, workerKind } from "./common";
-import { createAdjustment } from "./adjustment";
+import { addDays, todayWib } from "../time";
+import { getSettings } from "../settings";
+import { loadLookups } from "./common";
+import { createAdjustment, parseAlasan } from "./adjustment";
 import { isActiveAssignment } from "./schedule";
-import { loadCtx, pickRate, tierAt } from "./payment";
 
 /**
- * Revisi poin 15: pengajuan lembur dan transport untuk sesi Payday/midnight
- * sale, diajukan Host in-house dan OP dari akunnya sendiri. Pengajuan disimpan
- * sebagai catatan manual (jenis lembur_payday / transport_payday), jadi alur
- * diajukan → disetujui/ditolak, log audit, dan masuknya ke hitungan fee sama
- * dengan catatan manual lain.
+ * Spesifikasi 30 Des 2026 B5–B6 (menggantikan revisi poin 15):
+ * - Hanya host karyawan (host in-house). Freelance tidak mendapat dan menunya tidak tampil.
+ * - Saat Payday dan Twindate host mengajukan uang transport + makan (bawaan Rp50.000 + Rp25.000,
+ *   diatur di Pengaturan) lewat Host Live; formatnya seperti pengajuan lain.
+ * - Satu pengajuan per host per tanggal; pengajuan kedua di tanggal yang sama ditolak.
+ * - Lembur karyawan tidak diajukan di sini, melainkan di Talenta (B2).
+ * Pengajuan disimpan sebagai catatan manual jenis transport_payday, jadi alur diajukan →
+ * disetujui/ditolak, log audit, dan masuknya ke hitungan bayar sama dengan catatan manual lain.
  */
 export const KLAIM_HARI = 45;
 const CAMPAIGN_JENIS = new Set(["payday", "double_date"]);
 
 export function canClaimPayday(L: Awaited<ReturnType<typeof loadLookups>>, userId: string) {
-  const roles = L.rolesOf(userId);
-  return roles.includes("host_inhouse") || roles.some((r) => r.startsWith("op_"));
+  return L.rolesOf(userId).includes("host_inhouse");
 }
 
-export function isMidnight(s: Pick<Row<"live_sessions">, "mulai_at" | "selesai_at" | "tanggal">) {
-  const h = Number(wibParts(s.mulai_at).time.slice(0, 2));
-  return h >= 22 || h < 4 || wibParts(s.selesai_at).date > s.tanggal;
-}
-
-export type ClaimRow = {
-  a: Row<"session_assignments">;
-  s: Row<"live_sessions">;
+export type ClaimDay = {
+  tanggal: string;
   campaign?: Row<"campaigns">;
-  midnight: boolean;
-  lemburRate?: Row<"rate_cards">;
-  transportRate?: Row<"rate_cards">;
-  transportAuto: boolean;
+  sesi: { a: Row<"session_assignments">; s: Row<"live_sessions"> }[];
   claims: Row<"adjustments">[];
+  aktif?: Row<"adjustments">; // pengajuan yang masih berlaku (bukan ditolak/dibatalkan)
 };
 
-export async function paydaySessions(userId: string, now = new Date()): Promise<ClaimRow[]> {
-  const [L, sessions, assignments, campaigns, adjustments, ctx] = await Promise.all([
-    loadLookups(), all("live_sessions"), all("session_assignments"), all("campaigns"), all("adjustments"), loadCtx(),
-  ]);
-  const from = addDays(todayWib(), -KLAIM_HARI);
-  const sMap = new Map(sessions.map((s) => [s.id, s]));
-  const rows: ClaimRow[] = [];
-  for (const a of assignments) {
-    if (a.user_id !== userId || !isActiveAssignment(a)) continue;
-    const s = sMap.get(a.session_id);
-    if (!s || s.status === "batal" || s.tanggal < from || new Date(s.selesai_at).getTime() > now.getTime()) continue;
-    const campaign = campaigns.find((c) => c.id === s.campaign_id) ?? campaigns.find((c) => CAMPAIGN_JENIS.has(c.jenis) && c.tgl_mulai <= s.tanggal && s.tanggal <= c.tgl_selesai);
-    const payday = !!campaign && CAMPAIGN_JENIS.has(campaign.jenis);
-    const midnight = isMidnight(s);
-    if (!payday && !midnight) continue;
-    const kind = workerKind(userId, L, a.peran);
-    const tier = kind.jenis === "host" && kind.status_kerja === "freelance" ? tierAt(ctx.tiers, userId, s.tanggal) : "";
-    const q = { peran: kind.jenis, status_kerja: kind.status_kerja, brand_id: s.brand_id, date: s.tanggal, tier };
-    rows.push({
-      a, s, campaign, midnight,
-      lemburRate: ["lembur_additional", "lembur_reguler", "reguler"].map((jj) => pickRate(ctx, { ...q, jenis_jam: jj })).find(Boolean),
-      transportRate: pickRate(ctx, { ...q, jenis_jam: "transport" }),
-      transportAuto: campaigns.some((c) => c.transport_aktif && c.tgl_mulai <= s.tanggal && s.tanggal <= c.tgl_selesai),
-      claims: adjustments.filter((x) => x.assignment_id === a.id && (x.jenis === "lembur_payday" || x.jenis === "transport_payday") && !x.membatalkan_id),
-    });
-  }
-  return rows.sort((x, y) => y.s.mulai_at.localeCompare(x.s.mulai_at));
+export function nominalTransport(settings: Record<string, string>) {
+  const transport = Number(settings.transport_payday_rupiah) || 0;
+  const makan = Number(settings.makan_payday_rupiah) || 0;
+  return { transport, makan, total: transport + makan };
 }
 
-export async function submitPaydayClaim(
-  u: SessionUser,
-  input: { assignment_id: string; jenis: "lembur_payday" | "transport_payday"; jam?: number | null; alasan: string; bukti_url?: string },
-  actor: Actor,
-) {
-  const L = await loadLookups();
-  if (!canClaimPayday(L, u.id)) throw new RuleError("Pengajuan lembur/transport Payday untuk Host in-house dan OP");
-  const row = (await paydaySessions(u.id)).find((r) => r.a.id === input.assignment_id);
-  if (!row) throw new RuleError(`Sesi tidak termasuk sesi Payday/midnight sale Anda dalam ${KLAIM_HARI} hari terakhir, atau belum selesai`);
-  if (input.jenis === "lembur_payday") {
-    const jam = Number(input.jam);
-    if (!Number.isFinite(jam) || jam <= 0 || jam > 8) throw new RuleError("Jam lembur antara 0,5 dan 8 jam");
-    if (!input.alasan.trim()) throw new RuleError("Tuliskan jam berapa sampai jam berapa dan alasannya");
-    if (!input.bukti_url) throw new RuleError("Unggah bukti jam selesai (screenshot dashboard live atau chat Koordinator)");
-    if (!row.lemburRate) throw new RuleError("Tarif lembur untuk peran Anda belum diatur; hubungi Koordinator");
-    return createAdjustment(u, { jenis: "lembur_payday", user_id: u.id, assignment_id: row.a.id, nilai_jam: Math.round(jam * 2) / 2, alasan: input.alasan.trim(), bukti_url: input.bukti_url, data: { tanggal: row.s.tanggal } }, actor);
+/** Tanggal Payday/Twindate yang sudah dijalani host (sesi selesai) dalam KLAIM_HARI terakhir. */
+export async function paydayDays(userId: string, now = new Date()): Promise<ClaimDay[]> {
+  const [sessions, assignments, campaigns, adjustments] = await Promise.all([all("live_sessions"), all("session_assignments"), all("campaigns"), all("adjustments")]);
+  const from = addDays(todayWib(), -KLAIM_HARI);
+  const sMap = new Map(sessions.map((s) => [s.id, s]));
+  const days = new Map<string, ClaimDay>();
+  for (const a of assignments) {
+    if (a.user_id !== userId || a.peran !== "host" || !isActiveAssignment(a)) continue;
+    const s = sMap.get(a.session_id);
+    if (!s || s.status === "batal" || s.tanggal < from || new Date(s.selesai_at).getTime() > now.getTime()) continue;
+    const campaign = campaigns.find((c) => c.id === s.campaign_id && CAMPAIGN_JENIS.has(c.jenis)) ?? campaigns.find((c) => CAMPAIGN_JENIS.has(c.jenis) && c.tgl_mulai <= s.tanggal && s.tanggal <= c.tgl_selesai);
+    if (!campaign) continue;
+    const d = days.get(s.tanggal) ?? { tanggal: s.tanggal, campaign, sesi: [], claims: [] };
+    d.sesi.push({ a, s });
+    days.set(s.tanggal, d);
   }
-  if (row.transportAuto) throw new RuleError("Transport tanggal ini sudah dihitung otomatis dari kalender kampanye");
-  if (!row.transportRate?.nilai) throw new RuleError("Tarif transport untuk peran Anda belum diatur; hubungi Koordinator");
+  const aMap = new Map(assignments.map((a) => [a.id, a]));
+  const mine = adjustments.filter((x) => x.user_id === userId && x.jenis === "transport_payday" && !x.membatalkan_id);
+  for (const d of days.values()) {
+    d.sesi.sort((x, y) => x.s.mulai_at.localeCompare(y.s.mulai_at));
+    d.claims = mine.filter((x) => tanggalKlaim(x, sMap, aMap) === d.tanggal);
+    d.aktif = d.claims.find((c) => c.status !== "ditolak" && c.status !== "dibatalkan");
+  }
+  return [...days.values()].sort((x, y) => y.tanggal.localeCompare(x.tanggal));
+}
+
+function tanggalKlaim(x: Row<"adjustments">, sMap: Map<string, Row<"live_sessions">>, aMap: Map<string, Row<"session_assignments">>) {
+  const t = parseAlasan(x.alasan).data.tanggal;
+  if (t) return t;
+  const a = aMap.get(x.assignment_id);
+  return a ? sMap.get(a.session_id)?.tanggal : undefined;
+}
+
+export async function submitPaydayClaim(u: SessionUser, input: { tanggal: string; alasan: string }, actor: Actor) {
+  const [L, settings] = await Promise.all([loadLookups(), getSettings()]);
+  if (!canClaimPayday(L, u.id)) throw new RuleError("Pengajuan transport dan makan Payday/Twindate hanya untuk host karyawan");
+  const day = (await paydayDays(u.id)).find((d) => d.tanggal === input.tanggal);
+  if (!day) throw new RuleError(`Tanggal ${input.tanggal} bukan tanggal Payday/Twindate yang sudah Anda jalani dalam ${KLAIM_HARI} hari terakhir`);
+  if (day.aktif) throw new RuleError(`Anda sudah mengajukan transport dan makan untuk tanggal ini (${day.aktif.nomor}). Satu pengajuan per tanggal.`);
+  const n = nominalTransport(settings);
+  if (!n.total) throw new RuleError("Nominal transport dan makan belum diatur; hubungi Koordinator");
   return createAdjustment(u, {
-    jenis: "transport_payday", user_id: u.id, assignment_id: row.a.id, nilai_rupiah: row.transportRate.nilai,
-    alasan: input.alasan.trim() || "Transport sesi Payday/midnight sale", data: { tanggal: row.s.tanggal },
+    jenis: "transport_payday", user_id: u.id, assignment_id: day.sesi[0].a.id, nilai_rupiah: n.total,
+    alasan: input.alasan.trim() || `Transport ${n.transport} + makan ${n.makan} ${day.campaign?.nama ?? "Payday/Twindate"}`,
+    data: { tanggal: day.tanggal, transport: n.transport, makan: n.makan },
   }, actor);
 }

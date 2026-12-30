@@ -132,7 +132,7 @@ export default async function BaruPage({ searchParams }: { searchParams: Promise
                 <select name="period_id" className={input}>
                   <option value="">— otomatis —</option>
                   {periods.filter((p) => ["terbuka", "dihitung", "menunggu_konfirmasi", "direview"].includes(p.status)).map((p) => (
-                    <option key={p.id} value={p.id}>{p.jenis === "bulanan_lembur" ? "Lembur" : "Freelance"} {fmtDate(p.tgl_mulai)}–{fmtDate(p.tgl_selesai)}</option>
+                    <option key={p.id} value={p.id}>{p.jenis === "bulanan_lembur" ? "Karyawan" : "Freelance"} {fmtDate(p.tgl_mulai)}–{fmtDate(p.tgl_selesai)}</option>
                   ))}
                 </select>
               </Field>

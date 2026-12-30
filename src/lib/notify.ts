@@ -28,6 +28,8 @@ export async function batchNotifications<R>(fn: () => Promise<R>): Promise<R> {
 export const DEFAULT_TEMPLATES: Record<string, { judul: string; isi: string }> = {
   ketersediaan_dibuka: { judul: "Form ketersediaan dibuka", isi: "Halo {nama}, form ketersediaan minggu {minggu} sudah dibuka. Mohon diisi sebelum Jumat siang." },
   pengingat_ketersediaan: { judul: "Pengingat ketersediaan", isi: "Halo {nama}, Anda belum mengisi ketersediaan minggu {minggu}." },
+  pengingat_talenta: { judul: "Isi lembur di Talenta", isi: "Halo {nama}, {detail}. Ajukan lembur Anda di Talenta; Host Live hanya mencatat jamnya." },
+  talenta_koordinator: { judul: "Host perlu isi lembur di Talenta", isi: "{host}: {detail}. Pastikan lemburnya diajukan di Talenta." },
   jadwal_terbit: { judul: "Jadwal terbit", isi: "Jadwal {brand} minggu {minggu} sudah terbit. Cek jadwal Anda di aplikasi." },
   jadwal_berubah: { judul: "Jadwal berubah", isi: "Ada perubahan jadwal: {detail}." },
   pengingat_h1: { judul: "Pengingat sesi besok", isi: "Besok {tanggal} Anda bertugas di {sesi}." },

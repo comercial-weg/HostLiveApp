@@ -12,6 +12,7 @@ import type { Item } from "@/lib/domain/payment";
 import { parseAlasan } from "@/lib/domain/adjustment";
 import { confirmAction, objectAction, rekeningAction } from "./actions";
 import { mask } from "@/lib/crypto";
+import { fmtJam, lemburRange, loadLemburData } from "@/lib/domain/lembur";
 
 export const dynamic = "force-dynamic";
 
@@ -84,9 +85,8 @@ export default async function FeeSaya() {
   const year = today.slice(0, 4);
   const sumBy = (prefix: string) => myItems.filter((i) => itemMeta(i, ctx).tanggal.startsWith(prefix)).reduce((t, i) => t + (i.nominal ?? 0), 0);
 
-  // In-house: jam minggu ini untuk lembur.
-  const weekPaidMin = weekAsg.reduce((t, { a }) => t + (a.durasi_bayar_menit ?? 0), 0);
-  const limitJam = Number(ctx.settings.batas_jam_inhouse_mingguan);
+  // In-house: estimasi lembur minggu ini (Spesifikasi B1–B4); pengajuannya di Talenta.
+  const lembur = freelance ? undefined : lemburRange(await loadLemburData(), monday, today).find((w) => w.user_id === u.id && w.monday === monday);
 
   const prof = ctx.L.profile.get(u.id);
   const pendingRek = ctx.adjustments.filter((a) => a.user_id === u.id && a.jenis === "ubah_rekening" && a.status === "diajukan");
@@ -95,7 +95,7 @@ export default async function FeeSaya() {
     <div className="space-y-5">
       <PageHeader
         title={freelance ? (opOnly ? "Pembayaran saya" : "Fee saya") : "Lembur saya"}
-        desc={freelance ? "Rincian sesi minggu berjalan dan riwayat pembayaran. Hanya sesi dengan absen valid dan laporan terverifikasi yang dihitung." : "Jam kerja dan lembur Anda. Lembur di atas batas jam mingguan dan jam additional dihitung otomatis."}
+        desc={freelance ? "Rincian sesi minggu berjalan dan riwayat pembayaran. Jam dibayar mengikuti jadwal; hanya sesi dengan absen valid dan laporan terverifikasi yang dihitung." : "Jam live dan perkiraan lembur Anda dari absen. Lembur diajukan di Talenta; transport dan makan Payday/Twindate diajukan di menu Pengajuan."}
       />
 
       {freelance ? (
@@ -106,10 +106,13 @@ export default async function FeeSaya() {
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Stat label="Jam dibayar minggu ini" value={num(weekPaidMin / 60, 1)} sub={`batas ${limitJam} jam sebelum lembur`} />
-          <Stat label="Perkiraan lembur reguler" value={`${num(Math.max(0, weekPaidMin / 60 - limitJam), 1)} jam`} />
-          <Stat label="Lembur tercatat bulan ini" value={`${num(myItems.filter((i) => i.jenis_jam.startsWith("lembur") && itemMeta(i, ctx).tanggal.startsWith(month)).reduce((t, i) => t + (i.jam_atau_hari ?? 0), 0), 1)} jam`} />
+          <Stat label="Jam live minggu ini" value={`${fmtJam((lembur?.menitReguler ?? 0) + (lembur?.menitLibur ?? 0))} jam`} sub={`dari absen · batas ${lembur?.batasJam ?? ctx.settings.batas_lembur_default} jam`} />
+          <Stat label="Perkiraan lembur" value={`${fmtJam(lembur?.menitLembur ?? 0)} jam`} sub={lembur?.hariLibur.length ? `termasuk hari libur ${lembur.hariLibur.map((d) => fmtDate(d)).join(", ")}` : "di atas batas atau di hari libur nasional"} />
+          <Stat label="Pengajuan lembur" value="Talenta" sub="Ajukan lembur di Talenta, bukan di Host Live" />
         </div>
+      )}
+      {!freelance && (lembur?.menitLembur ?? 0) > 0 && (
+        <Alert tone="amber">Jam live Anda minggu ini sudah masuk hitungan lembur ({fmtJam(lembur!.menitLembur)} jam). Jangan lupa mengajukannya di Talenta.</Alert>
       )}
 
       {pendingConfirm.length > 0 && (

@@ -491,9 +491,10 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
       // Checklist (OP, atau host di sesi tanpa OP)
       if (past && (peran === "op" || x.ops.length === 0)) {
         p.checklist_wajib++;
-        const c = raw.checklists.find((c) => c.session_id === x.s.id && c.jenis === "pra_live");
+        // Spesifikasi C1: daftar kesiapan sebelum live dihapus; skor checklist memakai serah terima.
+        const c = raw.checklists.find((c) => c.session_id === x.s.id && c.jenis === "serah_terima");
         if (c?.status === "lengkap") p.checklist_lengkap++;
-        if (c && c.diisi_oleh === a.user_id && c.status === "ada_kendala") p.gangguan_dilaporkan++;
+        if (raw.checklists.some((k) => k.session_id === x.s.id && k.diisi_oleh === a.user_id && k.status === "ada_kendala")) p.gangguan_dilaporkan++;
       }
       if (x.verified && x.r && x.m) {
         const r = x.r;
@@ -717,7 +718,7 @@ export function checklistStats(raw: Raw, rows: SessionRow[]) {
   const now = new Date().toISOString();
   const past = rows.filter((x) => x.s.selesai_at < now && x.asg.length && !["batal", "kosong"].includes(x.s.status));
   const ids = new Set(past.map((x) => x.s.id));
-  const lists = raw.checklists.filter((c) => ids.has(c.session_id) && c.jenis === "pra_live");
+  const lists = raw.checklists.filter((c) => ids.has(c.session_id) && c.jenis === "serah_terima");
   const lengkap = lists.filter((c) => c.status === "lengkap").length;
   const kendala = new Map<string, number>();
   for (const c of lists) {
@@ -797,7 +798,7 @@ export type LeaderInfo = {
 export const LEADER_COMP_LABEL: Record<string, string> = {
   gmv_jam: "Indeks GMV/jam", gpm: "Indeks GPM", konversi: "Indeks konversi", kehadiran: "Ketepatan waktu",
   kehadiran_jadwal: "Kehadiran vs jadwal", laporan_lengkap: "Sesi berlaporan terverifikasi",
-  laporan_tepat: "Laporan tepat waktu", lolos_verifikasi: "Lolos tanpa dikembalikan", checklist: "Checklist lengkap", qc: "QC (fase 3)",
+  laporan_tepat: "Laporan tepat waktu", lolos_verifikasi: "Lolos tanpa dikembalikan", checklist: "Serah terima lengkap", qc: "QC (fase 3)",
 };
 
 export type LeaderWeights = { host: Record<string, number>; op: Record<string, number> };
@@ -826,7 +827,8 @@ export function prevMonth(bulan: string) {
 function parseWeights(json: string, fallback: Record<string, number>) {
   try {
     const w = JSON.parse(json) as Record<string, number>;
-    return { ...fallback, ...w };
+    // Bobot tersimpan berlaku apa adanya; komponen yang tidak disebut = 0 (total tetap 100).
+    return { ...Object.fromEntries(Object.keys(fallback).map((k) => [k, 0])), ...w };
   } catch {
     return fallback;
   }
@@ -842,7 +844,9 @@ export async function leaderboard(bulan: string, brandId: string, raw?: Raw): Pr
   const avg = slotStats(raw, from, to);
   const rows = sessionRows(all, raw, f, avg);
   const stats = personStats(raw, rows, f, avg);
-  const wh = parseWeights(settings.bobot_leaderboard_host, { gmv_jam: 40, gpm: 20, konversi: 15, kehadiran: 15, qc: 10 });
+  // Bobot lama bawaan (sebelum spesifikasi 30 Des 2026) dianggap belum diatur: pakai bobot baru.
+  const bobotHost = settings.bobot_leaderboard_host.replace(/\s/g, "") === '{"gmv_jam":40,"gpm":20,"konversi":15,"kehadiran":15,"qc":10}' ? "" : settings.bobot_leaderboard_host;
+  const wh = parseWeights(bobotHost, { gmv_jam: 40, gpm: 20, konversi: 15, kehadiran: 10, kehadiran_jadwal: 5, qc: 10, laporan_lengkap: 0 });
   const weightsShown: LeaderWeights = { host: {}, op: {} };
   // QC (fase 3) belum ada: bobotnya dibagi ke tiga indeks pertama secara proporsional.
   if (wh.qc) {

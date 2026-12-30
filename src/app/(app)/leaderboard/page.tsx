@@ -156,7 +156,12 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
             ? `${lengkap.selesai} sesi selesai bulan ini, belum ada laporan terverifikasi. Skor dan jam live masih 0 karena dihitung dari laporan terverifikasi, bukan karena host tidak live.`
             : `${lengkap.selesai - lengkap.terverifikasi} dari ${lengkap.selesai} sesi selesai belum punya laporan terverifikasi dan belum dihitung.`}
           {lengkap.menunggu > 0 && ` ${lengkap.menunggu} laporan menunggu verifikasi.`}
-          {canFix && <> <Link prefetch={false} href="/tracker" className="font-medium underline">Buka Verifikasi</Link> · <Link prefetch={false} href="/dashboard/impor" className="font-medium underline">Impor Seller Center</Link></>}
+          {canFix && (
+            <span className="mt-2 flex flex-wrap gap-2">
+              <Link prefetch={false} href="/tracker" className={btn.small}>Buka Verifikasi</Link>
+              <Link prefetch={false} href="/dashboard/impor" className={btn.small}>Impor Seller Center</Link>
+            </span>
+          )}
         </Alert>
       )}
       {frozen.length ? (

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ReactNode } from "react";
+import { TableCards } from "./table-cards";
 import { CircleCheck, CircleX, Clock, Pencil, Radio, TriangleAlert, type LucideIcon } from "lucide-react";
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -72,9 +73,9 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={STATUS_TONE[status] ?? "gray"} icon>{status.replace(/_/g, " ")}</Badge>;
 }
 
-export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: boolean }) {
+export function Table({ head, children, empty, scroll }: { head: ReactNode[]; children: ReactNode; empty?: boolean; /** Tetap tabel geser di HP (bukan kartu). */ scroll?: boolean }) {
   if (empty) return <p className="py-4 text-center text-sm text-slate-400">Belum ada data</p>;
-  return (
+  const table = (
     <div className="-mx-4 overflow-x-auto sm:mx-0">
       <table className="min-w-full text-sm">
         <thead>
@@ -95,6 +96,7 @@ export function Table({ head, children, empty }: { head: ReactNode[]; children: 
       </table>
     </div>
   );
+  return scroll ? table : <TableCards>{table}</TableCards>;
 }
 
 export function Td({ children, className }: { children?: ReactNode; className?: string }) {

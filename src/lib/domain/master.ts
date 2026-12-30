@@ -3,7 +3,7 @@ import { all, insert, insertMany, update, updateWhere, softDelete, where, nowIso
 import { ROLE_CODES, RoleCode, SessionUser, can, hasRole } from "../rbac";
 import { normalizeWa, hashPassword } from "../auth";
 import { DEFAULT_TEMPLATES } from "../notify";
-import { namaHari } from "../time";
+import { addDays, mondayOf, namaHari, todayWib } from "../time";
 import { SKEMA_OPTS } from "./skema";
 
 /**
@@ -394,9 +394,30 @@ export async function saveMaster(u: SessionUser, cfg: MasterConfig, id: string |
     if (!ex) throw new RuleError("Data tidak ditemukan.");
     if (!canManage(u, cfg, (ex.brand_id as string) || undefined)) throw new RuleError("Anda tidak punya akses untuk mengubah data ini.");
   }
+  if (cfg.table === "rate_cards" && data.peran === "host" && data.status_kerja === "freelance") {
+    // Spesifikasi T5–T6: tarif host freelance baru selalu aktif hari Senin. Mengubah nilai tarif
+    // yang sudah berjalan tidak menimpanya: tarif lama ditutup sehari sebelum Senin itu dan
+    // tarif baru dibuat, sehingga sesi lama dan bayaran yang sudah dikunci tidak berubah.
+    data.berlaku_mulai = seninBerlaku(String(data.berlaku_mulai || "") || todayWib());
+    if (id) {
+      const ex = (await all("rate_cards", { fresh: true })).find((x) => x.id === id)!;
+      if (Number(ex.nilai) !== Number(data.nilai) && ex.berlaku_mulai < String(data.berlaku_mulai)) {
+        const tutup = addDays(String(data.berlaku_mulai), -1);
+        await update("rate_cards", id, { berlaku_sampai: tutup }, actor, `tarif diganti mulai ${data.berlaku_mulai}`);
+        await validate(cfg, data, null);
+        return insert("rate_cards", data as Partial<Row<"rate_cards">>, actor);
+      }
+    }
+  }
   await validate(cfg, data, id);
   if (id) return update(cfg.table, id, data as Partial<Row<TableName>>, actor);
   return insert(cfg.table, data as Partial<Row<TableName>>, actor);
+}
+
+/** Spesifikasi T6: tanggal berlaku tier/tarif = Senin itu sendiri, atau Senin berikutnya. */
+export function seninBerlaku(date: string) {
+  const m = mondayOf(date);
+  return m === date ? date : addDays(m, 7);
 }
 
 /** Jumlah baris lain yang merujuk baris ini. */
@@ -532,9 +553,11 @@ export async function saveUser(u: SessionUser, id: string | null, input: UserInp
 
 /** Revisi #19: tambah tier fee host freelance dengan tanggal berlaku (riwayat tidak ditimpa). */
 export async function addTier(u: SessionUser, userId: string, data: { tier: string; berlaku_mulai: string; catatan: string }, actor: Actor) {
-  if (!can(u, "master", "K") && !hasRole(u, "hr")) throw new RuleError("Hanya Super Admin atau HR yang bisa mengatur tier fee.");
+  if (!canSetTier(u)) throw new RuleError("Hanya Koordinator, HR, atau Super Admin yang bisa mengatur tier fee.");
   if (!TIER_OPTS.some(([k]) => k === data.tier)) throw new RuleError("Pilih Tier 1, 2, atau 3.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.berlaku_mulai)) throw new RuleError("Tanggal berlaku wajib diisi.");
+  // Spesifikasi T6: kosong → Senin berikutnya; selain Senin digeser ke Senin berikutnya.
+  if (data.berlaku_mulai && !/^\d{4}-\d{2}-\d{2}$/.test(data.berlaku_mulai)) throw new RuleError("Format tanggal berlaku salah.");
+  data = { ...data, berlaku_mulai: seninBerlaku(data.berlaku_mulai || addDays(todayWib(), 1)) };
   const p = (await all("worker_profiles", { fresh: true })).find((x) => x.user_id === userId);
   if (!p || p.jenis !== "host" || p.status_kerja !== "freelance") throw new RuleError("Tier fee hanya untuk host freelance.");
   const same = (await all("worker_tiers", { fresh: true })).find((t) => t.user_id === userId && t.berlaku_mulai === data.berlaku_mulai);
@@ -542,8 +565,12 @@ export async function addTier(u: SessionUser, userId: string, data: { tier: stri
   return insert("worker_tiers", { user_id: userId, ...data }, actor);
 }
 
+export function canSetTier(u: SessionUser) {
+  return can(u, "master", "K") || hasRole(u, "hr", "koordinator");
+}
+
 export async function removeTier(u: SessionUser, id: string, actor: Actor) {
-  if (!can(u, "master", "K") && !hasRole(u, "hr")) throw new RuleError("Hanya Super Admin atau HR yang bisa mengatur tier fee.");
+  if (!canSetTier(u)) throw new RuleError("Hanya Koordinator, HR, atau Super Admin yang bisa mengatur tier fee.");
   return softDelete("worker_tiers", id, actor);
 }
 

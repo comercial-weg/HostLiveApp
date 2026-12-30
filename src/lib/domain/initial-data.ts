@@ -1,5 +1,5 @@
 import "server-only";
-import { Actor, all, insert, insertMany, Row } from "../db";
+import { Actor, all, insert, insertMany, Row, update } from "../db";
 import { RoleCode } from "../rbac";
 
 /**
@@ -68,10 +68,10 @@ const SIGN_MEMO: [number, string, string, string][] = [
 /** Tarif berlaku saat ini (PRD M8, "Komponen yang dihitung"). */
 const RATES: { peran: string; status_kerja: string; jenis_jam: string; satuan: string; nilai: number; tier?: string }[] = [
   { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 75000 },
-  // Revisi #19: tier fee host freelance (tanpa tier = tarif di atas).
-  { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 75000, tier: "1" },
+  // Spesifikasi T3: Tier 1 Rp50.000, Tier 2 Rp60.000, Tier 3 Rp75.000 (tanpa tier = Rp75.000 di atas).
+  { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 50000, tier: "1" },
   { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 60000, tier: "2" },
-  { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 50000, tier: "3" },
+  { peran: "host", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 75000, tier: "3" },
   { peran: "op", status_kerja: "freelance", jenis_jam: "reguler", satuan: "jam", nilai: 40000 },
   ...(["host", "op"] as const).flatMap((peran) => [
     { peran, status_kerja: "inhouse", jenis_jam: "lembur_reguler", satuan: "jam", nilai: 30000 },
@@ -129,6 +129,7 @@ export type InitialDataResult = { dibuat: Record<string, number>; catatan: strin
 export async function loadInitialData(actor: Actor): Promise<InitialDataResult> {
   const dibuat: Record<string, number> = {};
   const add = (k: string, n: number) => n && (dibuat[k] = (dibuat[k] ?? 0) + n);
+  const catatan: string[] = [];
   const norm = (s: string) => s.trim().toLowerCase();
 
   // Brand dan platform
@@ -194,6 +195,14 @@ export async function loadInitialData(actor: Actor): Promise<InitialDataResult> 
   const rates0 = await all("rate_cards", { fresh: true });
   const newRates = RATES.filter((r) => !rates0.some((x) => x.peran === r.peran && x.status_kerja === r.status_kerja && x.jenis_jam === r.jenis_jam && !x.brand_id && (x.tier ?? "") === (r.tier ?? "")));
   add("tarif", (await insertMany("rate_cards", newRates.map((r) => ({ ...r, tier: r.tier ?? "", brand_id: "", berlaku_mulai: "2026-01-01", berlaku_sampai: "" })), actor)).length);
+  // Data awal versi lama membalik urutan tier (Tier 1 Rp75.000, Tier 3 Rp50.000). Selama belum ada
+  // host yang diberi tier, perbaiki di tempat; kalau sudah ada, biarkan dan beri catatan.
+  const tierLama = rates0.filter((x) => x.peran === "host" && x.status_kerja === "freelance" && x.jenis_jam === "reguler" && !x.brand_id && x.berlaku_mulai === "2026-01-01" && ((x.tier === "1" && x.nilai === 75000) || (x.tier === "3" && x.nilai === 50000)));
+  if (tierLama.length) {
+    const dipakai = (await all("worker_tiers", { fresh: true })).some((t) => t.tier === "1" || t.tier === "3");
+    if (dipakai) catatan.push("Tarif Tier 1/Tier 3 masih urutan lama (Tier 1 Rp75.000, Tier 3 Rp50.000) dan sudah dipakai host; ubah di Data Master → Rate card bila perlu.");
+    else for (const x of tierLama) await update("rate_cards", x.id, { nilai: x.tier === "1" ? 50000 : 75000 }, actor, "perbaiki urutan tier (spesifikasi T3)");
+  }
 
   // Penandatangan
   const sig0 = await all("signatories", { fresh: true });
@@ -254,6 +263,7 @@ export async function loadInitialData(actor: Actor): Promise<InitialDataResult> 
   return {
     dibuat,
     catatan: [
+      ...catatan,
       "Akun dibuat tanpa nomor WA, email, dan password. Lengkapi di Data Master → Akun & peran supaya mereka bisa login.",
       "Alamat dan titik lokasi Studio Utama belum ada di dokumen. Isi di Data Master → Studio; tanpa koordinat, absen tidak dicek radiusnya.",
       "Host in-house dan freelance sementara diberi akses ketiga brand. Sesuaikan dengan brand yang benar-benar mereka pegang.",

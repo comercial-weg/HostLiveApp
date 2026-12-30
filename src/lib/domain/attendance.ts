@@ -7,6 +7,7 @@ import { addDays, fmtDate, fmtRange, minutesBetween, todayWib, wibParts, wibToIs
 import { notify, usersWithRole } from "../notify";
 import { distanceMeters, loadLookups, sessionLabel, sessionMinutes } from "./common";
 import { isActiveAssignment } from "./schedule";
+import { ingatkanTalenta } from "./lembur";
 
 /**
  * M4 Absensi foto per sesi. Waktu selalu dari server. Watermark ditempel di
@@ -206,6 +207,7 @@ export async function recordAttendance(assignmentId: string, userId: string, jen
   } else {
     await update("session_assignments", a.id, { durasi_bayar_menit: payableMinutes(s, masuk!.waktu_server, nowIso) }, actor, "check_out");
     await maybeCloseSession(s.id, actor);
+    await ingatkanTalenta(userId, s.tanggal).catch((e) => console.error("[talenta]", e));
   }
   if (luar || deviceBerubah) {
     const L = await loadLookups();
@@ -270,6 +272,7 @@ export async function recordManual(
   } else {
     await update("session_assignments", a.id, { durasi_bayar_menit: payableMinutes(s, masuk!.waktu_server, waktu) }, actor, "absen_manual");
     await maybeCloseSession(s.id, actor);
+    await ingatkanTalenta(a.user_id, s.tanggal).catch((e) => console.error("[talenta]", e));
   }
 }
 

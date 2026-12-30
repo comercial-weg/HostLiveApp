@@ -6,7 +6,7 @@ import Link from "next/link";
 import { addDays, fmtDate, fmtRange, mondayOf, todayWib } from "@/lib/time";
 import { buildGrid } from "@/lib/domain/schedule-grid";
 import { JadwalGrid } from "../../jadwal/_grid";
-import { Alert, Badge, Card, PageHeader, StatusBadge, btn } from "@/components/ui";
+import { Alert, Badge, Card, PageHeader, StatusBadge, btn, chip, chipRow, cx } from "@/components/ui";
 import { ActionButton } from "@/components/form";
 import { confirmAction, takeSlotAction } from "./actions";
 
@@ -57,13 +57,14 @@ export default async function JadwalSayaPage({ searchParams }: { searchParams: P
   const totalJam = mine.reduce((t, m) => t + (new Date(m.s.selesai_at).getTime() - new Date(m.s.mulai_at).getTime()) / 3_600_000, 0);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto flex max-w-6xl flex-col">
       <PageHeader
         title="Jadwal Saya"
         desc={`14 hari ke depan · ${mine.length} sesi · ${totalJam.toLocaleString("id-ID")} jam`}
         actions={<a href="/api/schedule/ics" className={btn.secondary}>Tambah ke kalender (.ics)</a>}
       />
-      <Card title="Tabel minggu" className="mb-4" actions={
+      {/* HP: daftar sesi saya lebih dulu; tabel minggu (padat) di bawahnya. */}
+      <Card title="Tabel minggu" className="mb-4 max-md:order-last max-md:mt-5" actions={
         <div className="flex items-center gap-1 text-sm">
           <Link prefetch={false} className={btn.secondary} href={`/saya/jadwal?minggu=${addDays(monday, -7)}&brand=${brandId}`} aria-label="Minggu sebelumnya">‹</Link>
           <span className="px-1 tabular-nums">{fmtDate(monday)} – {fmtDate(addDays(monday, 6))}</span>
@@ -71,8 +72,8 @@ export default async function JadwalSayaPage({ searchParams }: { searchParams: P
         </div>
       }>
         {myBrandIds.length > 1 && (
-          <div className="mb-3 flex flex-wrap gap-1">
-            {myBrandIds.map((b) => <Link key={b} prefetch={false} href={`/saya/jadwal?minggu=${monday}&brand=${b}`} className={b === brandId ? btn.primary : btn.secondary}>{L.brandName(b)}</Link>)}
+          <div className={cx("mb-3", chipRow)}>
+            {myBrandIds.map((b) => <Link key={b} prefetch={false} href={`/saya/jadwal?minggu=${monday}&brand=${b}`} className={chip(b === brandId)}>{L.brandName(b)}</Link>)}
           </div>
         )}
         {!grid ? <p className="text-sm text-slate-500">Jadwal minggu ini belum terbit.</p> : (
@@ -88,7 +89,7 @@ export default async function JadwalSayaPage({ searchParams }: { searchParams: P
           <Card key={date} title={fmtDate(date, true)}>
             <div className="divide-y divide-slate-100">
               {list.map(({ a, s }) => (
-                <div key={a.id} className="flex items-center justify-between gap-2 py-2">
+                <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                   <div>
                     <div className="font-medium">{fmtRange(s.mulai_at, s.selesai_at)} · {L.brandName(s.brand_id)} · {L.platformName(s.platform_id)}</div>
                     <div className="text-xs text-slate-500">{L.studioName(s.studio_id)} · {a.peran.toUpperCase()}{s.campaign_id ? " · kampanye" : ""}</div>
@@ -114,7 +115,7 @@ export default async function JadwalSayaPage({ searchParams }: { searchParams: P
           <p className="mb-2 text-xs text-slate-500">Yang pertama mengambil dan lolos cek aturan langsung terisi, lalu dikonfirmasi Koordinator.</p>
           <div className="divide-y divide-slate-100">
             {open.map(({ session: s, peran, warnings }) => (
-              <div key={s.id + peran} className="flex items-center justify-between gap-2 py-2">
+              <div key={s.id + peran} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
                   <div className="font-medium">{fmtDate(s.tanggal)} {fmtRange(s.mulai_at, s.selesai_at)}</div>
                   <div className="text-xs text-slate-500">{L.brandName(s.brand_id)} · {L.platformName(s.platform_id)} · {peran.toUpperCase()}</div>

@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { loadLookups } from "@/lib/domain/common";
+import { tierAt } from "@/lib/domain/payment";
 import { all } from "@/lib/db";
 import { ROLE_NAMES, RoleCode, can } from "@/lib/rbac";
 import { todayWib } from "@/lib/time";
 import { Badge, Card, LinkBtn, PageHeader, StatusBadge, Table, Td, btn, input } from "@/components/ui";
+import { AutoForm } from "@/components/auto-form";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const u = await requireUser("master");
   const sp = await searchParams;
   const L = await loadLookups();
-  const contracts = await all("contracts");
+  const [contracts, tiers] = await Promise.all([all("contracts"), all("worker_tiers")]);
   const today = todayWib();
   const q = (sp.q ?? "").toLowerCase();
   const users = L.users
@@ -37,7 +39,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         }
       />
       <Card>
-        <form className="mb-3 grid gap-2 sm:grid-cols-5">
+        <AutoForm action="/master/users" className="mb-3 grid gap-2 sm:grid-cols-5">
           <input name="q" defaultValue={sp.q} placeholder="Cari nama, WA, email" className={input + " sm:col-span-2"} />
           <select name="peran" defaultValue={sp.peran ?? ""} className={input}>
             <option value="">Semua peran</option>
@@ -52,9 +54,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
               <option value="">Semua status</option>
               {["onboarding", "aktif", "nonaktif", "keluar"].map((s) => <option key={s}>{s}</option>)}
             </select>
-            <button className={btn.secondary}>Filter</button>
+            <button className={btn.secondary}>Cari</button>
           </div>
-        </form>
+        </AutoForm>
         <Table head={["Nama", "Kontak", "Peran", "Brand (✓ boleh dijadwalkan)", "Profil", "Kontrak", "Status", "Login terakhir"]} empty={!users.length}>
           {users.map((x) => {
             const p = L.profile.get(x.id);
@@ -74,7 +76,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </div>
                 </Td>
                 <Td className="text-xs">{access.map((a) => `${L.brandName(a.brand_id)}${a.boleh_dijadwalkan ? " ✓" : ""}`).join(", ") || "-"}</Td>
-                <Td className="text-xs">{p ? `${p.jenis} · ${p.status_kerja}${p.jenis_kelamin ? " · " + p.jenis_kelamin : ""}` : "-"}</Td>
+                <Td className="text-xs">
+                  {p ? `${p.jenis} · ${p.status_kerja}${p.jenis_kelamin ? " · " + p.jenis_kelamin : ""}` : "-"}
+                  {p?.jenis === "host" && p.status_kerja === "freelance" && (
+                    <div className="mt-0.5">{tierAt(tiers, x.id, today) ? <Badge tone="violet">Tier {tierAt(tiers, x.id, today)}</Badge> : <Badge tone="amber">belum ada tier</Badge>}</div>
+                  )}
+                </Td>
                 <Td className="text-xs">{c ? <span className={expired ? "text-rose-600" : ""}>{c.jenis} s.d. {c.selesai || "—"}{expired ? " (habis)" : ""}</span> : "-"}</Td>
                 <Td><StatusBadge status={x.status} /></Td>
                 <Td className="text-xs">{x.last_login ? new Date(x.last_login).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) : "-"}</Td>

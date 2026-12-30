@@ -8,6 +8,8 @@ import { THEMES, normalizeTheme } from "@/lib/theme";
 import { Avatar } from "@/components/icons";
 import { Card, PageHeader } from "@/components/ui";
 import { logoutAction } from "../../actions";
+import { Form, Submit } from "@/components/form";
+import { saveMyFotoAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +53,13 @@ export default async function ProfilPage() {
           <div><dt className="text-xs text-slate-500">Email</dt><dd className="truncate">{row?.email || "-"}</dd></div>
           {p && <div><dt className="text-xs text-slate-500">Status kerja</dt><dd>{p.status_kerja === "inhouse" ? "In-house" : "Freelance"}</dd></div>}
         </dl>
-        <p className="mt-3 text-xs text-slate-500">Perubahan data akun (nomor, rekening, foto) diajukan ke Super Admin atau HR.</p>
+        {p && (
+          <Form action={saveMyFotoAction} resetOnSuccess className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+            <input type="file" name="foto" accept="image/*" required aria-label="Foto profil" className="min-w-0 flex-1 text-sm" />
+            <Submit kind="secondary">{p.foto_profil ? "Ganti foto" : "Unggah foto"}</Submit>
+          </Form>
+        )}
+        <p className="mt-3 text-xs text-slate-500">Perubahan nomor dan rekening diajukan ke Super Admin atau HR.</p>
       </Card>
       <Card>
         <ul className="divide-y divide-slate-100">

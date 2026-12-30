@@ -3,7 +3,7 @@ import { ClipboardCheck, ClipboardList, Radio } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { loadMySessions } from "@/lib/domain/my-sessions";
 import { addDays, fmtDate, fmtRange, fmtTime, todayWib } from "@/lib/time";
-import { Alert, Badge, Card, PageHeader, StatusBadge, btn } from "@/components/ui";
+import { Alert, Badge, Card, PageHeader, StatusBadge, btn, cx } from "@/components/ui";
 import { PhaseBadge } from "@/components/phase-badge";
 import { PlatformTag } from "@/components/icons";
 import { Partners } from "@/components/my-session-card";
@@ -23,7 +23,7 @@ export default async function SesiPage() {
   return (
     <div className="mx-auto max-w-lg">
       <PageHeader title="Sesi & Absen" desc={`${fmtDate(today, true)} · waktu server WIB`} />
-      {!mine.length && <Alert tone="blue">Tidak ada sesi hari ini atau dua hari ke depan. Lihat <Link prefetch={false} className="underline" href="/saya/jadwal">jadwal saya</Link>.</Alert>}
+      {!mine.length && <Alert tone="blue">Tidak ada sesi hari ini atau dua hari ke depan. <Link prefetch={false} className={cx(btn.small, "mt-2")} href="/saya/jadwal">Lihat jadwal saya</Link></Alert>}
       <div className="space-y-3">
         {mine.map((m) => {
           const { a, s } = m;
@@ -51,7 +51,7 @@ export default async function SesiPage() {
                 {running && <Link prefetch={false} href={`/sesi/live/${a.id}`} className={btn.big}><Radio className="h-5 w-5" aria-hidden /> Buka layar live</Link>}
                 <div className="grid grid-cols-2 gap-2">
                   <Link prefetch={false} href={`/sesi/${s.id}/checklist`} className={btn.secondary}>
-                    <ClipboardCheck className="h-4 w-4" aria-hidden /> Checklist {m.checklist ? <Badge tone={m.checklist.status === "lengkap" ? "green" : "amber"}>{m.checklist.status.replace(/_/g, " ")}</Badge> : null}
+                    <ClipboardCheck className="h-4 w-4" aria-hidden /> Serah terima{m.checklist?.status === "ada_kendala" ? <Badge tone="amber">kendala</Badge> : null}
                   </Link>
                   <Link prefetch={false} href={`/sesi/${s.id}/laporan`} className={btn.secondary}>
                     <ClipboardList className="h-4 w-4" aria-hidden /> Laporan {m.report ? <StatusBadge status={m.report.status} /> : null}

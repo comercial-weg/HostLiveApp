@@ -65,7 +65,8 @@ export default async function PengajuanPage() {
     }
     return null;
   })();
-  const claimable = worker && (L.rolesOf(u.id).some((r) => r.startsWith("op_")) || L.rolesOf(u.id).includes("host_inhouse"));
+  // Spesifikasi B5: menu transport & makan Payday/Twindate hanya untuk host karyawan.
+  const claimable = worker && L.rolesOf(u.id).includes("host_inhouse");
   const pendingLeaves = leaves.filter((l) => l.status === "diajukan" && l.user_id !== u.id && visibleBrand(l.user_id));
   const pendingSwaps = swaps.filter((s) => s.status === "diajukan" && visibleBrand(s.to_user_id));
   const history = leaves.filter((l) => l.status !== "diajukan" && visibleBrand(l.user_id)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 30);
@@ -82,7 +83,7 @@ export default async function PengajuanPage() {
                 ["#form-izin", "Izin", `Paling lambat H-${LEAVE_RULES.izin.minHari} (${fmtDate(addDays(today, LEAVE_RULES.izin.minHari))} atau setelahnya)`],
                 ["#form-izin", "Sakit / berhalangan mendadak", "Kapan saja, surat menyusul 2×24 jam"],
                 ["#form-tukar", "Tukar shift", "Paling lambat H-1, rekan setuju dulu lalu Koordinator"],
-                ...(claimable ? [["/pengajuan/payday", "Lembur & transport Payday", "Untuk sesi Payday/midnight sale yang sudah Anda jalani"]] : []),
+                ...(claimable ? [["/pengajuan/payday", "Transport & makan Payday", "Untuk tanggal Payday/Twindate yang sudah Anda jalani"]] : []),
               ].map(([href, t, d]) => (
                 <li key={t}>
                   <a href={href} className="flex min-h-[56px] items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 hover:bg-slate-50">
