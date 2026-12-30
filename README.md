@@ -160,3 +160,9 @@ src/app/(app)/       halaman per modul
 - **Transport & makan Payday/Twindate (B5–B6)**: khusus karyawan, Rp50.000 + Rp25.000, satu pengajuan per tanggal. Transport otomatis kampanye dimatikan (bisa dinyalakan lagi di Pengaturan).
 - **Foto profil (P1)**: Host/OP mengunggah foto sendiri di Profil; Admin/HR bisa mengganti atau menghapus. **Tanggal kontrak (P2)** hanya dirender untuk orang itu sendiri, Koordinator, Manager, dan Admin/HR.
 - **Checklist (C1)**: daftar kesiapan sebelum live dihapus. Halaman checklist kini berisi laporan kendala dan serah terima; skor checklist OP memakai serah terima.
+
+### Spesifikasi Aplikasi, kelompok 3: leaderboard dan kehadiran
+- **Label Payday/Twindate (L3, L5)**: otomatis per sesi dari Kalender kampanye, tanggal Payday di Pengaturan (bawaan 25 dan 26 tiap bulan), dan Twindate tanggal kembar (12.12). Sesi lewat tengah malam tetap ikut tanggal mulai, tapi diberi label bila sebagian jamnya jatuh di hari event. Label tampil di daftar sesi dashboard dan tracker.
+- **Filter "tanpa payday & twindate" (L4)**: di leaderboard (menghitung ulang peringkat) dan filter "Jenis live" dashboard. Tampilan awal tetap semua sesi; leaderboard yang dibekukan selalu memakai semua sesi.
+- **Skor host (L7–L9)**: GPM = GMV / penonton × 1.000, konversi = pesanan / penonton (berlaku juga di dashboard). GMV/jam, GPM, dan konversi dibandingkan dulu dengan rata-rata platformnya, lalu digabung tertimbang jam live per platform. Poin = bobot × (nilai host / rata-rata platform) / 2, maksimal sebesar bobot. Ketepatan, kehadiran, laporan lengkap = bobot × persentase. QC belum ada datanya, jadi skor dinormalkan ke 100.
+- **Kehadiran (K1–K3)**: kehadiran = sesi hadir / sesi terjadwal, izin disetujui dan tukar jadwal resmi tidak dihitung. Ketepatan hanya dari sesi yang dihadiri.

@@ -518,7 +518,7 @@ export function computeMetrics(
     ctr: div(r.klik_produk, r.impresi_produk),
     atc_rate: div(r.add_to_cart, r.klik_produk),
     checkout_keranjang: div(r.pesanan, r.add_to_cart),
-    konversi: div(r.pembeli, r.views),
+    konversi: div(r.pesanan, r.views), // L7: pesanan / penonton
     konversi_klik: div(r.pesanan, r.klik_produk),
     aov: div(r.gmv, r.pesanan),
     item_per_pesanan: div(r.item_terjual, r.pesanan),

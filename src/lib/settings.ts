@@ -45,6 +45,8 @@ export const DEFAULT_SETTINGS = {
   transport_payday_rupiah: { nilai: "50000", ket: "Uang transport host karyawan per pengajuan Payday/Twindate" },
   makan_payday_rupiah: { nilai: "25000", ket: "Uang makan host karyawan per pengajuan Payday/Twindate" },
   transport_otomatis_kampanye: { nilai: "tidak", ket: '"ya" = transport dihitung otomatis dari kalender kampanye. Bawaan "tidak": transport lewat pengajuan host karyawan agar tidak dibayar dua kali' },
+  tanggal_payday: { nilai: "25,26", ket: "Tanggal Payday tiap bulan (dipisah koma) untuk label dan filter leaderboard, Shopee dan TikTok. Kalender kampanye tetap berlaku" },
+  twindate_otomatis: { nilai: "ya", ket: "Beri label Twindate otomatis pada tanggal kembar (1.1, 2.2, …, 12.12): ya atau tidak" },
   nama_tier: { nilai: '{"1":"Tier 1","2":"Tier 2","3":"Tier 3"}', ket: "Nama tier fee host freelance. Tarif tiap tier diatur di Data Master → Rate card (bawaan Tier 1 Rp50.000, Tier 2 Rp60.000, Tier 3 Rp75.000; tanpa tier Rp75.000)" },
   syarat_tier: { nilai: '{"2":{"bulan":3,"skor":50,"kehadiran":90},"3":{"bulan":6,"skor":70,"kehadiran":95}}', ket: "Syarat saran naik tier: minimal bulan bekerja, skor leaderboard bulan lalu, dan kehadiran (%). Aplikasi hanya memberi saran; Koordinator yang memutuskan" },
   hari_publikasi_jadwal: { nilai: "0", ket: "Hari publikasi jadwal (0=Minggu, 6=Sabtu)" },
