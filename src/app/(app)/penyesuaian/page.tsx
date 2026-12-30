@@ -4,6 +4,7 @@ import { all } from "@/lib/db";
 import { canSeeBrand, hasRole, isHostOrOp, ownOnly } from "@/lib/rbac";
 import { fmtDate } from "@/lib/time";
 import { Badge, Card, LinkBtn, PageHeader, StatusBadge, Table, Td, btn, input, num, rupiah } from "@/components/ui";
+import { AutoForm } from "@/components/auto-form";
 import { loadLookups } from "@/lib/domain/common";
 import { JENIS_ADJ, JENIS_PAYDAY, adjustmentBrand, approvalLevel, canDecide, jenisLabel } from "@/lib/domain/adjustment";
 
@@ -46,7 +47,7 @@ export default async function PenyesuaianPage({ searchParams }: { searchParams: 
       />
       {waiting > 0 && <Badge tone="amber">{waiting} catatan menunggu keputusan Anda</Badge>}
       <Card>
-        <form className="mb-4 grid gap-2 sm:grid-cols-4">
+        <AutoForm action="/penyesuaian" className="mb-4 grid gap-2 sm:grid-cols-4">
           <select name="status" defaultValue={sp.status ?? ""} className={input}>
             <option value="">Semua status</option>
             {["diajukan", "disetujui", "ditolak", "dibatalkan"].map((s) => <option key={s} value={s}>{s}</option>)}
@@ -61,8 +62,8 @@ export default async function PenyesuaianPage({ searchParams }: { searchParams: 
               {people.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}
             </select>
           ) : <span />}
-          <button className={btn.secondary}>Filter</button>
-        </form>
+          <noscript><button className={btn.secondary}>Filter</button></noscript>
+        </AutoForm>
         <Table head={["Nomor", "Tanggal", "Orang", "Brand", "Jenis", "Nilai", "Status", "Penyetuju", ""]} empty={!rows.length}>
           {rows.map(({ a, brand, level, mine }) => (
             <tr key={a.id} className={mine ? "bg-amber-50" : ""}>

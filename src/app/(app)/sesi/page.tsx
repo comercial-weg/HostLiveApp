@@ -3,7 +3,7 @@ import { ClipboardCheck, ClipboardList, Radio } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { loadMySessions } from "@/lib/domain/my-sessions";
 import { addDays, fmtDate, fmtRange, fmtTime, todayWib } from "@/lib/time";
-import { Alert, Badge, Card, PageHeader, StatusBadge, btn } from "@/components/ui";
+import { Alert, Badge, Card, PageHeader, StatusBadge, btn, cx } from "@/components/ui";
 import { PhaseBadge } from "@/components/phase-badge";
 import { PlatformTag } from "@/components/icons";
 import { Partners } from "@/components/my-session-card";
@@ -23,7 +23,7 @@ export default async function SesiPage() {
   return (
     <div className="mx-auto max-w-lg">
       <PageHeader title="Sesi & Absen" desc={`${fmtDate(today, true)} · waktu server WIB`} />
-      {!mine.length && <Alert tone="blue">Tidak ada sesi hari ini atau dua hari ke depan. Lihat <Link prefetch={false} className="underline" href="/saya/jadwal">jadwal saya</Link>.</Alert>}
+      {!mine.length && <Alert tone="blue">Tidak ada sesi hari ini atau dua hari ke depan. <Link prefetch={false} className={cx(btn.small, "mt-2")} href="/saya/jadwal">Lihat jadwal saya</Link></Alert>}
       <div className="space-y-3">
         {mine.map((m) => {
           const { a, s } = m;

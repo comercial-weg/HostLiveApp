@@ -5,6 +5,7 @@ import { all } from "@/lib/db";
 import { ROLE_NAMES, RoleCode, can } from "@/lib/rbac";
 import { todayWib } from "@/lib/time";
 import { Badge, Card, LinkBtn, PageHeader, StatusBadge, Table, Td, btn, input } from "@/components/ui";
+import { AutoForm } from "@/components/auto-form";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         }
       />
       <Card>
-        <form className="mb-3 grid gap-2 sm:grid-cols-5">
+        <AutoForm action="/master/users" className="mb-3 grid gap-2 sm:grid-cols-5">
           <input name="q" defaultValue={sp.q} placeholder="Cari nama, WA, email" className={input + " sm:col-span-2"} />
           <select name="peran" defaultValue={sp.peran ?? ""} className={input}>
             <option value="">Semua peran</option>
@@ -52,9 +53,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
               <option value="">Semua status</option>
               {["onboarding", "aktif", "nonaktif", "keluar"].map((s) => <option key={s}>{s}</option>)}
             </select>
-            <button className={btn.secondary}>Filter</button>
+            <button className={btn.secondary}>Cari</button>
           </div>
-        </form>
+        </AutoForm>
         <Table head={["Nama", "Kontak", "Peran", "Brand (✓ boleh dijadwalkan)", "Profil", "Kontrak", "Status", "Login terakhir"]} empty={!users.length}>
           {users.map((x) => {
             const p = L.profile.get(x.id);

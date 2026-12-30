@@ -5,6 +5,7 @@ import { TABLES } from "@/lib/db/schema";
 import { loadLookups } from "@/lib/domain/common";
 import { fmtDateTime, wibToIso } from "@/lib/time";
 import { Badge, Card, PageHeader, Table, Td, btn, input } from "@/components/ui";
+import { AutoForm } from "@/components/auto-form";
 
 export const dynamic = "force-dynamic";
 const PAGE = 100;
@@ -53,7 +54,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     <div className="space-y-4">
       <PageHeader title="Log audit" desc="Semua perubahan data tercatat dan tidak bisa diubah atau dihapus." />
       <Card>
-        <form className="grid gap-2 sm:grid-cols-6">
+        <AutoForm action="/audit" className="grid gap-2 sm:grid-cols-6">
           <select name="entitas" defaultValue={sp.entitas ?? ""} className={input}>
             <option value="">Semua tabel</option>
             {Object.keys(TABLES).filter((t) => t !== "audit_logs").map((t) => <option key={t}>{t}</option>)}
@@ -70,10 +71,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <input type="date" name="dari" defaultValue={sp.dari} className={input} />
           <input type="date" name="sampai" defaultValue={sp.sampai} className={input} />
           <div className="flex gap-2">
-            <button className={btn.secondary}>Filter</button>
-            <Link prefetch={false} href="/audit" className={btn.ghost}>Reset</Link>
+            <noscript><button className={btn.secondary}>Filter</button></noscript>
+            <Link prefetch={false} href="/audit" className={btn.secondary}>Reset</Link>
           </div>
-        </form>
+        </AutoForm>
       </Card>
       <Card title={`${logs.length} catatan${sp.id ? ` untuk ${sp.id}` : ""}`}>
         <Table head={["Waktu", "Aktor", "Aksi", "Tabel / id", "Perubahan"]} empty={!shown.length}>

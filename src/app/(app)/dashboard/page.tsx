@@ -105,8 +105,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: SP
             ? `${lengkap.selesai} sesi selesai, belum ada laporan terverifikasi. Angka penjualan di bawah belum bisa dihitung (bukan nol).`
             : `Data belum lengkap: ${lengkap.selesai - lengkap.terverifikasi} dari ${lengkap.selesai} sesi selesai belum punya laporan terverifikasi dan tidak dihitung di sini.`}
           {lengkap.menunggu > 0 && ` ${lengkap.menunggu} laporan menunggu verifikasi.`}{" "}
-          <Link prefetch={false} href="/tracker" className="font-medium underline">Buka Verifikasi</Link>
-          {canImport && <> · <Link prefetch={false} href="/dashboard/impor" className="font-medium underline">Impor dari Seller Center</Link></>}
+          <span className="mt-2 flex flex-wrap gap-2">
+            <Link prefetch={false} href="/tracker" className={btn.small}>Buka Verifikasi</Link>
+            {canImport && <Link prefetch={false} href="/dashboard/impor" className={btn.small}>Impor dari Seller Center</Link>}
+          </span>
         </Alert>
       )}
 

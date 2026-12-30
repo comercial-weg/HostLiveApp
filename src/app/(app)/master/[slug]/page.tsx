@@ -6,6 +6,7 @@ import { FieldDef, MasterConfig, canManage, canView, masterBySlug, resolveOption
 import { canSeeBrand } from "@/lib/rbac";
 import { namaHari } from "@/lib/time";
 import { Badge, Card, Field, LinkBtn, PageHeader, Table, Td, btn, input, rupiah } from "@/components/ui";
+import { AutoForm } from "@/components/auto-form";
 import { ActionButton, Form, Submit } from "@/components/form";
 import { removeMasterAction, saveMasterAction, toggleActiveAction } from "./actions";
 import { LocateButton } from "./locate";
@@ -158,15 +159,15 @@ export default async function MasterPage({
         title={`${rows.length} data`}
         actions={
           hasBrand && (
-            <form className="flex items-center gap-2 text-sm">
-              <select name="brand" defaultValue={sp.brand ?? ""} className={input + " py-1"}>
+            <AutoForm action={`/master/${slug}`} className="flex items-center gap-2 text-sm">
+              <select name="brand" defaultValue={sp.brand ?? ""} className={input + " py-1"} aria-label="Filter brand">
                 <option value="">Semua brand</option>
                 {(opts.brand_id ?? []).map(([k, l]) => (
                   <option key={k} value={k}>{l}</option>
                 ))}
               </select>
-              <button className={btn.small}>Filter</button>
-            </form>
+              <noscript><button className={btn.small}>Filter</button></noscript>
+            </AutoForm>
           )
         }
       >

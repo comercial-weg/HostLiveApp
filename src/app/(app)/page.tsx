@@ -158,7 +158,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ d
       )}
 
       {unread.length > 0 && (
-        <Card title="Notifikasi baru" actions={<Link prefetch={false} href="/notifikasi" className="text-sm text-link">Semua →</Link>}>
+        <Card title="Notifikasi baru" actions={<Link prefetch={false} href="/notifikasi" className="inline-flex min-h-10 items-center px-1 text-sm text-link lg:min-h-0">Semua →</Link>}>
           <ul className="divide-y divide-slate-100">
             {unread.slice(0, 5).map((n) => (
               <li key={n.id} className="py-2 text-sm">
@@ -245,7 +245,9 @@ async function WorkerHome({ uid, nama, alert }: { uid: string; nama: string; ale
         })}
       </nav>
       {perluKonfirmasi > 0 && (
-        <Alert tone="amber"><Link prefetch={false} href="/saya/jadwal" className="underline">{perluKonfirmasi} jadwal perlu Anda konfirmasi</Link></Alert>
+        <Link prefetch={false} href="/saya/jadwal" className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 text-sm font-medium text-amber-900 hover:bg-amber-100">
+          <span>{perluKonfirmasi} jadwal perlu Anda konfirmasi</span><span aria-hidden>→</span>
+        </Link>
       )}
       {next ? (
         <NextSessionCard m={next} L={L} bukaMenit={bukaMenit} toleransi={toleransi} now={now} />

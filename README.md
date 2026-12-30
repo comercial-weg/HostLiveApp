@@ -150,3 +150,5 @@ src/app/(app)/       halaman per modul
 - Baca otomatis menolak foto buram, terpotong, miring, berpantulan, tertutup pop-up, atau foto layar saat live, dengan pesan unggah ulang. Bila foto ringkasan tidak ada, pembacaan ditolak; bila daftar produk tidak ada, muncul peringatan. Hasil baca tetap draf yang harus dicek sebelum dikirim.
 - Batas waktu isi laporan tetap memakai Pengaturan `tracker_batas_menit` (ditandai terlambat) dan `tracker_batas_jam_koordinator` (lewat 24 jam perlu persetujuan Koordinator).
 - Absensi: tab Perlu cek / Belum disetujui / Semua / Sudah disetujui dengan jumlah; bawaan Perlu cek bila ada.
+- Tabel di HP (lebar < 640 px) tampil sebagai kartu: kolom pertama jadi judul, kolom lain berlabel di kiri nilainya. Labelnya diambil dari judul kolom oleh `components/table-cards.tsx`; tabel yang harus tetap digeser memakai `<Table scroll>`.
+- Jadwal Saya di HP menampilkan daftar sesi dan slot kosong lebih dulu; tabel minggu di bawahnya. Filter Akun, Catatan manual, Audit, dan Data Master langsung berlaku saat diubah.

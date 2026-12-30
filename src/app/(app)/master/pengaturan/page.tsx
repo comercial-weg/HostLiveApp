@@ -62,7 +62,7 @@ export default async function SettingsPage() {
             <div className="flex flex-wrap gap-4 text-sm">
               {brands.length === 0 && <span className="text-slate-400">Belum ada brand.</span>}
               {brands.map((b) => (
-                <label key={b.id} className="flex items-center gap-2">
+                <label key={b.id} className="flex min-h-11 items-center gap-2 lg:min-h-0">
                   <input type="checkbox" name="ss_brand" value={b.id} defaultChecked={ssBrands.includes(b.id)} className="h-4 w-4" /> {b.nama}
                 </label>
               ))}

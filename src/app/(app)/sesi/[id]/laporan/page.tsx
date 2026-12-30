@@ -80,7 +80,7 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
             {L.brandName(session.brand_id)} · {L.platformName(session.platform_id)} · Sesi {sessionNumber(session, sameDay)} {fmtRange(session.mulai_at, session.selesai_at)} · {fmtDate(session.tanggal, true)}
           </>
         }
-        actions={<Link prefetch={false} href={`/sesi/${id}/checklist`} className="text-sm text-link hover:underline">Checklist →</Link>}
+        actions={<Link prefetch={false} href={`/sesi/${id}/checklist`} className={btn.secondary}>Checklist →</Link>}
       />
       <Card>
         <dl className="grid grid-cols-2 gap-2 text-sm">
