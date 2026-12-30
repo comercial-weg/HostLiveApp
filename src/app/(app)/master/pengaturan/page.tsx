@@ -18,6 +18,7 @@ const GROUPS: { title: string; keys: SettingKey[] }[] = [
   { title: "Tier fee host freelance", keys: ["nama_tier", "syarat_tier"] },
   { title: "Leaderboard", keys: ["bobot_leaderboard_host", "bobot_leaderboard_op", "leaderboard_min_jam_host", "leaderboard_min_sesi_op", "tanggal_payday", "twindate_otomatis"] },
   { title: "Impor Seller Center", keys: ["impor_toleransi_menit", "pemetaan_impor_seller_center"] },
+  { title: "ROAS live", keys: ["gaji_boleh_lihat"] },
 ];
 
 export default async function SettingsPage() {
@@ -33,7 +34,7 @@ export default async function SettingsPage() {
   })();
   const admin = can(u, "master", "K");
   const grouped = new Set(GROUPS.flatMap((g) => g.keys));
-  const rest = (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).filter((k) => !grouped.has(k) && k !== "screenshot_wajib_brand");
+  const rest = (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).filter((k) => !grouped.has(k) && k !== "screenshot_wajib_brand" && k !== "roas_item_tambahan");
 
   return (
     <div className="space-y-4">

@@ -19,10 +19,11 @@ export async function requireHr() {
   return u;
 }
 
-export function HrTabs({ active }: { active: string }) {
+export function HrTabs({ active, gaji }: { active: string; gaji?: boolean }) {
+  const tabs: readonly (readonly [string, string])[] = gaji ? [...HR_TABS, ["/hr/gaji", "Gaji"]] : HR_TABS;
   return (
     <nav className={chipRow} aria-label="Menu HR">
-      {HR_TABS.map(([href, label]) => (
+      {tabs.map(([href, label]) => (
         <Link key={href} prefetch={false} href={href} className={chip(href === active)} aria-current={href === active ? "page" : undefined}>{label}</Link>
       ))}
     </nav>
