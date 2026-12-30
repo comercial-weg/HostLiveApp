@@ -177,8 +177,22 @@ export function matchTopProducts(raw: OcrProductRaw[], catalog: { id: string; na
 
 // ── Normalisasi hasil model ───────────────────────────────────────────────
 
+/** Masalah kualitas foto (Dokumen Revisi poin 11.3): foto seperti ini ditolak, bukan disimpan diam-diam. */
+export const MASALAH_FOTO = {
+  buram: "foto buram/tidak tajam",
+  terpotong: "angka utama terpotong atau tidak terlihat semua",
+  miring: "foto miring",
+  pantulan: "ada pantulan cahaya yang menutupi angka",
+  tertutup: "angka tertutup pop-up, kursor, atau jendela lain",
+  layar_live: "ini foto layar saat live, bukan halaman dashboard sesi setelah selesai",
+} as const;
+export type MasalahFoto = keyof typeof MASALAH_FOTO;
+
 export type OcrRaw = {
   bukan_dashboard?: boolean;
+  masalah_foto?: MasalahFoto[];
+  ada_ringkasan?: boolean;
+  ada_daftar_produk?: boolean;
   metrik?: Partial<Record<string, unknown>>;
   kurang_yakin?: unknown;
   produk?: OcrProductRaw[] | null;

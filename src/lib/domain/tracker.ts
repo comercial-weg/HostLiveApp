@@ -114,6 +114,11 @@ export type ReportField = {
   optional?: boolean;
 };
 
+/** Bukti per laporan: ringkasan + daftar produk + scroll lanjutan (Dokumen Revisi poin 11.3). */
+export const MAX_BUKTI_LAPORAN = 5;
+/** Saat screenshot wajib, minimal 2 foto: ringkasan dan daftar produk. */
+export const MIN_BUKTI_WAJIB = 2;
+
 export const REPORT_FIELDS: ReportField[] = [
   { key: "views", label: "Total penonton (views)", required: true, group: "Trafik" },
   { key: "penonton_unik", label: "Penonton unik", required: true, group: "Trafik" },
@@ -308,14 +313,16 @@ export async function saveReport(u: SessionUser, actor: Actor, sessionId: string
     if (existing?.status === "diajukan" && !verifier) throw new RuleError("Laporan sudah diajukan dan menunggu verifikasi. Minta Koordinator mengembalikan jika perlu diubah.");
 
     const existingEvidence = existing ? await where("report_evidence", (e) => e.report_id === existing.id) : [];
-    const hasShot = existingEvidence.length + input.files.length > 0;
-    if (input.files.length + existingEvidence.length > 3) errors.push("Screenshot maksimal 3 gambar.");
+    const jumlahBukti = existingEvidence.length + input.files.length;
+    if (input.files.length + existingEvidence.length > MAX_BUKTI_LAPORAN) errors.push(`Screenshot maksimal ${MAX_BUKTI_LAPORAN} gambar.`);
     if (submit) {
       if (temuan.length && !input.catatan.trim()) {
         errors.push(`Angka berbeda jauh dari rata-rata 4 minggu (${temuan.map((t) => t.metrik).join(", ")}). Wajib isi catatan penjelasan.`);
       }
-      if ((await screenshotRequired(session, existing, temuan)) && !hasShot) {
-        errors.push("Screenshot ringkasan sesi wajib diunggah untuk laporan ini.");
+      if ((await screenshotRequired(session, existing, temuan)) && jumlahBukti < MIN_BUKTI_WAJIB) {
+        errors.push(jumlahBukti === 0
+          ? "Screenshot dashboard sesi wajib diunggah untuk laporan ini: minimal 2 foto (ringkasan angka dan daftar produk)."
+          : "Screenshot belum lengkap: minimal 2 foto (ringkasan angka dan daftar produk). Tambahkan foto daftar produk.");
       }
     }
     if (errors.length) throw new RuleError(errors.join("\n"));
@@ -329,7 +336,7 @@ export async function saveReport(u: SessionUser, actor: Actor, sessionId: string
       sumber_trafik: input.sumber_trafik,
       catatan: input.catatan,
       anomali,
-      ada_screenshot: hasShot,
+      ada_screenshot: jumlahBukti > 0,
       diisi_oleh: u.id,
       sumber: existing?.sumber || "input",
       ocr_fields: input.ocr_fields ?? {},

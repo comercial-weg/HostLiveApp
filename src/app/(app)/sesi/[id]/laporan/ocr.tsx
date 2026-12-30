@@ -184,6 +184,7 @@ type OcrResponse =
       kosong: string[];
       produk: { product_id: string; nama_katalog: string; nama_dashboard: string; qty: number | null; gmv: number | null }[];
       tak_cocok: string[];
+      peringatan?: string;
     };
 
 const fmt = (n: number) => n.toLocaleString("id-ID");
@@ -217,8 +218,8 @@ export function OcrPanel({
     setRes(null);
     setApplied("");
     const picked = Array.from(e.target.files ?? []);
-    if (picked.length > 3) {
-      setErr("Maksimal 3 foto sekali unggah.");
+    if (picked.length > 5) {
+      setErr("Maksimal 5 foto sekali unggah.");
       e.target.value = "";
       setFiles([]);
       syncEvidence([], false);
@@ -284,7 +285,7 @@ export function OcrPanel({
     <div className="rounded-lg border border-violet-200 bg-violet-50/40 p-3">
       <div className="text-sm font-medium text-slate-800">Isi dari foto dashboard (opsional)</div>
       <p className="mt-0.5 text-xs text-slate-500">
-        Unggah 1–3 screenshot/foto dashboard live (ringkasan + tabel produk). Angka yang terbaca bisa diisikan ke form lalu tetap bisa diubah. Form tetap bisa diisi manual.
+        Unggah minimal 2 screenshot halaman dashboard sesi: ringkasan angka dan daftar produk (bila produk banyak, tambah foto scroll lanjutannya; maks. 5). Foto harus tajam, lurus, tidak terpotong, tanpa pop-up — foto buram akan diminta ulang. Angka yang terbaca bisa diisikan ke form lalu tetap bisa diubah. Form tetap bisa diisi manual.
       </p>
       {!enabled && (
         <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
@@ -315,7 +316,7 @@ export function OcrPanel({
         </label>
       )}
       {files.length > 0 && evidenceSlots < files.length && keep && (
-        <p className="mt-1 text-xs text-amber-700">Slot bukti tersisa {Math.max(0, evidenceSlots)} dari 3; hanya {Math.max(0, evidenceSlots)} foto pertama yang disimpan.</p>
+        <p className="mt-1 text-xs text-amber-700">Slot bukti tersisa {Math.max(0, evidenceSlots)} dari 5; hanya {Math.max(0, evidenceSlots)} foto pertama yang disimpan.</p>
       )}
       {busy && <p className="mt-2 text-xs text-slate-500">Membaca foto… biasanya 10–30 detik. Anda tetap bisa mengisi form selama menunggu.</p>}
       {err && (
@@ -350,6 +351,7 @@ export function OcrPanel({
             </ol>
           )}
           {res.tak_cocok.length > 0 && <div className="text-amber-700">Tidak ditemukan di katalog brand: {res.tak_cocok.join(", ")} — pilih manual.</div>}
+          {res.peringatan && <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-amber-800">{res.peringatan}</div>}
           <div className="flex flex-wrap gap-2 pt-1">
             <button type="button" onClick={() => applyRes(false)} className={btn.primary}>Isi ke form</button>
             <button type="button" onClick={() => applyRes(true)} className={btn.secondary}>Isi yang masih kosong saja</button>

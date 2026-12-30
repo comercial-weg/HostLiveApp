@@ -3,7 +3,7 @@ import { can } from "@/lib/rbac";
 import { where } from "@/lib/db";
 import { sessionAccess } from "@/lib/domain/tracker";
 import { OCR_MAX_BYTES, OCR_MAX_FILES, OCR_MEDIA_TYPES, OcrError, ocrEnabled, readDashboardImages } from "@/lib/ocr";
-import { normalizeOcr } from "@/lib/ocr-parse";
+import { MASALAH_FOTO, normalizeOcr } from "@/lib/ocr-parse";
 
 // Baca foto dashboard bisa makan waktu puluhan detik.
 export const maxDuration = 60;
@@ -42,12 +42,21 @@ export async function POST(req: Request) {
   try {
     const images = await Promise.all(files.map(async (f) => ({ data: Buffer.from(await f.arrayBuffer()), mediaType: f.type })));
     const raw = await readDashboardImages(images);
+    // Poin 11.3: foto buram/terpotong/tertutup ditolak dengan pesan jelas dan permintaan unggah ulang.
+    const masalah = [...new Set(raw.masalah_foto ?? [])];
+    if (masalah.length) {
+      return fail(`Foto perlu diunggah ulang: ${masalah.map((m) => MASALAH_FOTO[m]).join("; ")}. Ambil screenshot halaman dashboard sesi (layar penuh, lurus, tanpa pop-up), lalu coba lagi. Bisa juga isi manual.`, 422);
+    }
+    if (raw.ada_ringkasan === false) {
+      return fail("Foto ringkasan angka utama sesi belum ada. Unggah screenshot ringkasan dashboard sesi (Shopee: Ringkasan Data Live; TikTok: LIVE Dashboard).", 422);
+    }
     const catalog = await where("products", (p) => p.brand_id === access.session.brand_id && p.aktif !== false);
     const result = normalizeOcr(raw, catalog.map((p) => ({ id: p.id, nama: p.nama, sku: p.sku })));
     if (!Object.keys(result.values).length && !result.produk.length) {
       return fail("Tidak ada angka yang terbaca dari foto. Pastikan foto jelas dan tidak terpotong, atau isi manual.", 422);
     }
-    return Response.json({ ok: true, ...result });
+    const peringatan = raw.ada_daftar_produk === false ? "Foto daftar produk belum ada. Satu sesi minimal 2 foto: ringkasan dan daftar produk (bila produk banyak, sertakan foto scroll lanjutannya)." : "";
+    return Response.json({ ok: true, ...result, peringatan });
   } catch (e) {
     if (e instanceof OcrError) return fail(e.message, 502);
     console.error("[ocr]", e);
