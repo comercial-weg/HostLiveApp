@@ -144,3 +144,9 @@ src/app/(app)/       halaman per modul
 - Filter Tracker, Absensi, Dashboard (termasuk pilihan metrik grafik), dan Leaderboard langsung berlaku saat diubah, tanpa tombol Terapkan.
 - Jadwal di HP: bawaan "Per hari" dengan strip minggu (angka merah = slot yang belum ada host), hanya kartu hari terpilih yang tampil; "Tabel minggu" menampilkan tabel penuh. Laptop tidak berubah.
 - Lencana panjang bisa membungkus sehingga halaman tidak melebar dari layar HP.
+
+### Aturan foto laporan (poin 11.3) dan tab verifikasi absensi (F8)
+- Satu laporan menyimpan sampai 5 foto: ringkasan, daftar produk, dan scroll lanjutan. Bila screenshot wajib, minimal 2 foto (ringkasan + daftar produk).
+- Baca otomatis menolak foto buram, terpotong, miring, berpantulan, tertutup pop-up, atau foto layar saat live, dengan pesan unggah ulang. Bila foto ringkasan tidak ada, pembacaan ditolak; bila daftar produk tidak ada, muncul peringatan. Hasil baca tetap draf yang harus dicek sebelum dikirim.
+- Batas waktu isi laporan tetap memakai Pengaturan `tracker_batas_menit` (ditandai terlambat) dan `tracker_batas_jam_koordinator` (lewat 24 jam perlu persetujuan Koordinator).
+- Absensi: tab Perlu cek / Belum disetujui / Semua / Sudah disetujui dengan jumlah; bawaan Perlu cek bila ada.

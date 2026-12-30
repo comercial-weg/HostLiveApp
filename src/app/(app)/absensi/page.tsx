@@ -7,14 +7,14 @@ import { can, isManagerial } from "@/lib/rbac";
 import { loadLookups, scopeByBrand, sessionMinutes } from "@/lib/domain/common";
 import { isActiveAssignment } from "@/lib/domain/schedule";
 import { addDays, fmtDate, fmtRange, fmtTime, mondayOf, todayWib } from "@/lib/time";
-import { Badge, Card, Field, PageHeader, StatusBadge, btn, input, cx } from "@/components/ui";
+import { Badge, Card, Field, PageHeader, StatusBadge, btn, chip, chipRow, input, cx } from "@/components/ui";
 import { ActionButton, Form, Submit } from "@/components/form";
 import { approveOutOfRangeAction, exceptEarlyAction, rejectLogAction } from "./actions";
 import { ApproveManyForm } from "./approve-form";
 
 export const dynamic = "force-dynamic";
 
-const STATUS_FILTER = ["semua", "perlu_cek", "valid", "terlambat", "pulang_awal", "luar_lokasi", "otomatis_tutup", "manual", "tidak_hadir", "belum_diverifikasi"];
+const STATUS_FILTER = ["semua", "perlu_cek", "sudah_disetujui", "valid", "terlambat", "pulang_awal", "luar_lokasi", "otomatis_tutup", "manual", "tidak_hadir", "belum_diverifikasi"];
 
 export default async function AbsensiPage({ searchParams }: { searchParams: Promise<{ tanggal?: string; brand?: string; status?: string }> }) {
   const u = await requireUser("absensi");
@@ -22,7 +22,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
   if (!isManagerial(u)) redirect("/sesi");
   const sp = await searchParams;
   const tanggal = sp.tanggal || todayWib();
-  const filter = sp.status || "semua";
+  const filterParam = sp.status || "";
   const canVerify = can(u, "absensi", "V");
   const [L, sessionsAll, assignments, logs] = await Promise.all([loadLookups(), all("live_sessions"), all("session_assignments"), all("attendance_logs")]);
   const brands = scopeByBrand(u, L.brands.map((b) => ({ ...b, brand_id: b.id })));
@@ -40,10 +40,20 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
   const flagged = (r: (typeof rows)[number]) =>
     [r.masuk, r.pulang].some((l) => l && ["luar_lokasi", "pulang_awal", "otomatis_tutup", "manual", "terlambat"].includes(l.status)) ||
     (!!r.masuk?.device_id && !!L.profile.get(r.a.user_id)?.device_id_terdaftar && r.masuk.device_id !== L.profile.get(r.a.user_id)?.device_id_terdaftar);
+  const perluCek = (r: (typeof rows)[number]) => flagged(r) && !r.a.terverifikasi;
+  // Brief UI/UX F8: tab Perlu cek / Belum disetujui / Semua / Sudah disetujui. Bawaan: Perlu cek bila ada.
+  const filter = filterParam || (rows.some(perluCek) ? "perlu_cek" : "semua");
+  const TABS = [
+    { key: "perlu_cek", label: "Perlu cek", n: rows.filter(perluCek).length },
+    { key: "belum_diverifikasi", label: "Belum disetujui", n: rows.filter((r) => !r.a.terverifikasi).length },
+    { key: "semua", label: "Semua", n: rows.length },
+    { key: "sudah_disetujui", label: "Sudah disetujui", n: rows.filter((r) => r.a.terverifikasi).length },
+  ];
   const shown = rows.filter((r) => {
     switch (filter) {
+      case "sudah_disetujui": return !!r.a.terverifikasi;
       case "semua": return true;
-      case "perlu_cek": return flagged(r) && !r.a.terverifikasi;
+      case "perlu_cek": return perluCek(r);
       case "tidak_hadir": return r.a.status === "tidak_hadir";
       case "belum_diverifikasi": return !r.a.terverifikasi;
       default: return r.masuk?.status === filter || r.pulang?.status === filter;
@@ -114,6 +124,13 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
         </Field>
         <noscript><button className={btn.secondary}>Terapkan</button></noscript>
       </AutoForm>
+      <nav className={cx("mb-4", chipRow)} aria-label="Status verifikasi">
+        {TABS.map((t) => (
+          <Link key={t.key} prefetch={false} href={q({ status: t.key })} aria-current={filter === t.key ? "page" : undefined} className={chip(filter === t.key)}>
+            {t.label} · {t.n}
+          </Link>
+        ))}
+      </nav>
 
       {canVerify && <ApproveManyForm />}
       <div>

@@ -4,7 +4,7 @@ import { all, where } from "@/lib/db";
 import { loadLookups, sessionNumber } from "@/lib/domain/common";
 import {
   EVENT_TYPES, REPORT_FIELDS, TRAFFIC_SOURCES, computeMetrics, isShopee, liveCostPerGmv,
-  reportForSession, screenshotRequired, sessionAccess, slotAverages, slotKey,
+  MAX_BUKTI_LAPORAN, MIN_BUKTI_WAJIB, reportForSession, screenshotRequired, sessionAccess, slotAverages, slotKey,
 } from "@/lib/domain/tracker";
 import { getSettings } from "@/lib/settings";
 import { Alert, Card, PageHeader, StatusBadge, input, btn } from "@/components/ui";
@@ -157,7 +157,7 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
                 sessionId={id}
                 enabled
                 labels={Object.fromEntries(REPORT_FIELDS.map((f) => [f.key, f.label]))}
-                evidenceSlots={3 - evidence.length}
+                evidenceSlots={MAX_BUKTI_LAPORAN - evidence.length}
               />
             )}
             <div className="grid grid-cols-2 gap-3">
@@ -228,7 +228,7 @@ export default async function LaporanPage({ params }: { params: Promise<{ id: st
             <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Catatan (kendala, pertanyaan penonton, saran produk)</span>
               <textarea name="catatan" rows={2} className={input} defaultValue={report?.catatan ?? ""} /></label>
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">Screenshot ringkasan sesi (maks. 3, termasuk foto dashboard di atas){shotRequired ? " — wajib" : " — opsional"}</span>
+              <span className="mb-1 block text-xs font-medium text-slate-600">Screenshot dashboard sesi (maks. {MAX_BUKTI_LAPORAN}, termasuk foto di atas){shotRequired ? ` — wajib minimal ${MIN_BUKTI_WAJIB}: ringkasan + daftar produk` : " — opsional"}</span>
               <input type="file" name="screenshot" accept="image/*" multiple className="block w-full text-sm" />
             </label>
             {evidence.length > 0 && <Evidence items={evidence} />}

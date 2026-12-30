@@ -2,7 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { OCR_METRIC_KEYS, OcrRaw } from "./ocr-parse";
+import { MASALAH_FOTO, OCR_METRIC_KEYS, OcrRaw } from "./ocr-parse";
 
 /**
  * Revisi #7 — baca angka dari foto/screenshot dashboard live memakai Claude (vision).
@@ -11,7 +11,8 @@ import { OCR_METRIC_KEYS, OcrRaw } from "./ocr-parse";
  */
 
 export const OCR_MAX_BYTES = 5 * 1024 * 1024;
-export const OCR_MAX_FILES = 3;
+/** Ringkasan + daftar produk + foto scroll lanjutan daftar produk (poin 11.3). */
+export const OCR_MAX_FILES = 5;
 export const OCR_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 type MediaType = (typeof OCR_MEDIA_TYPES)[number];
 
@@ -22,6 +23,9 @@ export function ocrEnabled() {
 const num = z.number().nullable();
 const OcrSchema = z.object({
   bukan_dashboard: z.boolean(),
+  masalah_foto: z.array(z.enum(Object.keys(MASALAH_FOTO) as [keyof typeof MASALAH_FOTO, ...(keyof typeof MASALAH_FOTO)[]])),
+  ada_ringkasan: z.boolean(),
+  ada_daftar_produk: z.boolean(),
   metrik: z.object(Object.fromEntries(OCR_METRIC_KEYS.map((k) => [k, num])) as Record<(typeof OCR_METRIC_KEYS)[number], typeof num>),
   kurang_yakin: z.array(z.enum(OCR_METRIC_KEYS)),
   produk: z.array(
@@ -49,7 +53,18 @@ Aturan angka:
 - Jika sebuah metrik tidak ada, terpotong, buram, atau Anda tidak yakin labelnya, isi null. Jangan menebak atau menghitung sendiri.
 - Masukkan ke kurang_yakin nama field yang terbaca tetapi angkanya kurang jelas.
 - produk: setiap baris tabel produk (nama persis seperti tertulis, klik produk, pesanan, produk terjual, penjualan rupiah). Kosongkan array jika tidak ada tabel produk.
-- bukan_dashboard = true bila gambar sama sekali bukan dashboard live.`;
+- bukan_dashboard = true bila gambar sama sekali bukan dashboard live.
+
+Pemeriksaan kualitas (isi masalah_foto, kosongkan bila foto layak):
+- buram: angka sulit dibaca karena tidak tajam/goyang/resolusi rendah.
+- terpotong: angka utama (penjualan/penonton/pesanan) tidak terlihat utuh atau terpotong tepi foto.
+- miring: foto layar diambil sangat miring sehingga angka sulit dibaca.
+- pantulan: pantulan cahaya/silau menutupi sebagian angka.
+- tertutup: angka tertutup pop-up, kursor, notifikasi, atau jendela lain.
+- layar_live: gambar adalah layar aplikasi saat siaran berlangsung (kolom chat, tombol live), bukan halaman ringkasan/dashboard sesi.
+Hanya laporkan masalah yang benar-benar menghalangi pembacaan angka.
+- ada_ringkasan = true bila ada gambar berisi ringkasan angka utama sesi.
+- ada_daftar_produk = true bila ada gambar berisi daftar/tabel produk.`;
 
 export class OcrError extends Error {}
 
