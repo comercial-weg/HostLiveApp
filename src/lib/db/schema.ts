@@ -80,6 +80,8 @@ export const TABLES = {
   contracts: {
     user_id: "s", jenis: "s", brand_ids: "j", tarif_awal: "n", mulai: "s", selesai: "s",
     file_pdf: "s", ditandatangani_at: "t", status: "s",
+    // Spesifikasi HR2: ref pengingat yang sudah dikirim (dicatat sebelum kirim agar tidak dobel).
+    pengingat_terkirim: "s",
   },
 
   // ── C. Onboarding dan knowledge ────────────────────────────────────────

@@ -1,5 +1,5 @@
 import "server-only";
-import { all, Row } from "../db";
+import { all, update, Row } from "../db";
 import { notify, usersWithRole } from "../notify";
 import { addDays, fmtDate, todayWib } from "../time";
 import { loadLookups } from "./common";
@@ -33,15 +33,21 @@ export async function kontrakReminders() {
     if (c.deleted_at || c.status === "batal" || !c.selesai) continue;
     if (kontrakTerbaru(contracts, c.user_id)?.id !== c.id) continue;
     const sisa = sisaHari(c.selesai, today);
-    for (const batas of [30, 7]) {
-      if (sisa < 0 || sisa > batas) continue;
-      const ref = `kontrak:${c.id}:${batas}`;
-      if (sent.has(ref)) continue;
-      await notify([...pengelola, c.user_id], "kontrak_akan_habis", { ref, nama: L.userName(c.user_id), tanggal: fmtDate(c.selesai) }, { link: `/hr/kontrak` });
-      sent.add(ref);
-      n++;
-      break;
-    }
+    if (sisa < 0) continue;
+    // Batas terkecil yang sudah tercapai; batas yang lebih besar ikut dianggap terkirim
+    // (kontrak yang diinput saat sisa 5 hari tidak menerima pengingat 30 lalu 7 hari berturut-turut).
+    const kena = [7, 30].filter((b) => sisa <= b);
+    if (!kena.length) continue;
+    const ref = `kontrak:${c.id}:${kena[0]}`;
+    const tercatat = new Set((c.pengingat_terkirim || "").split(",").filter(Boolean));
+    if (sent.has(ref) || tercatat.has(ref)) continue;
+    // Tandai dulu di kontrak sebelum mengirim, supaya cron berikutnya tidak mengirim ulang
+    // walau pencatatan notifikasi gagal (kuota/timeout).
+    for (const b of kena) tercatat.add(`kontrak:${c.id}:${b}`);
+    await update("contracts", c.id, { pengingat_terkirim: [...tercatat].join(",") }, null, "pengingat kontrak");
+    await notify([...pengelola, c.user_id], "kontrak_akan_habis", { ref, nama: L.userName(c.user_id), tanggal: fmtDate(c.selesai) }, { link: `/hr/kontrak` });
+    sent.add(ref);
+    n++;
   }
   return n;
 }

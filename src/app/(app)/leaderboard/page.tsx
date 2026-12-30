@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
 import { LEADER_COMP_LABEL, LEADER_INDEKS, LeaderInfo, LeaderRow, LeaderWeights, canFreeze, filterQuery, leaderboardWithRising } from "@/lib/domain/analytics";
 import { loadLookups } from "@/lib/domain/common";
-import { can, hasRole, isManagerial } from "@/lib/rbac";
+import { can, canSeeBrand, hasRole, isManagerial } from "@/lib/rbac";
 import { getSettings } from "@/lib/settings";
 import { todayWib, bulanPanjang } from "@/lib/time";
 import { Alert, Badge, Card, PageHeader, Table, Td, input, num, pct, rupiah, btn, cx } from "@/components/ui";
@@ -134,7 +134,8 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
     data = { host: frozen.filter((s) => s.peran === "host").map(toRow).sort(sort), op: frozen.filter((s) => s.peran === "op").map(toRow).sort(sort) };
   }
   const weights: LeaderWeights = live.weights;
-  const detail = isManagerial(u);
+  // Rincian finansial (GMV, poin) hanya untuk brand dalam lingkup; peringkat gabungan tetap terlihat.
+  const detail = isManagerial(u) && (u.brandIds === "all" || (!!brand && canSeeBrand(u, brand)));
   const [y, m] = bulan.split("-").map(Number);
   const finished = bulan < todayWib().slice(0, 7);
   const months = Array.from({ length: 12 }, (_, i) => {

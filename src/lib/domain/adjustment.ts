@@ -1,4 +1,5 @@
 import "server-only";
+import { assertNotLocked } from "./data-status";
 import { Actor, RuleError, all, find, findOrThrow, insert, where, nowIso, serialize, update, Row } from "../db";
 import { SessionUser, canSeeBrand, hasRole } from "../rbac";
 import { getSettings } from "../settings";
@@ -282,6 +283,11 @@ export async function decideAdjustment(u: SessionUser, id: string, keputusan: "d
   const chk = await canDecide(u, a);
   if (!chk.ok) throw new RuleError(chk.reason);
   if (keputusan === "ditolak" && !catatan.trim()) throw new RuleError("Isi alasan penolakan");
+  if (keputusan === "disetujui" && a.jenis === "koreksi_tracker" && a.report_id) {
+    const rep = await find("live_reports", a.report_id);
+    const ses = rep ? await find("live_sessions", rep.session_id) : null;
+    if (ses) await assertNotLocked(ses);
+  }
   const { teks, data } = parseAlasan(a.alasan);
   const updated = await update(
     "adjustments",

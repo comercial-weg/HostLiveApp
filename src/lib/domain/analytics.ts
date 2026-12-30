@@ -284,20 +284,21 @@ export function heatmap(rows: SessionRow[]) {
 }
 
 export function slotRanking(rows: SessionRow[], L: Lookups) {
-  const acc = new Map<string, { brand: string; platform: string; hour: number; gmv: number; jam: number; views: number; pembeli: number; n: number }>();
+  const acc = new Map<string, { brand: string; platform: string; hour: number; gmv: number; jam: number; views: number; pembeli: number; pesanan: number; n: number }>();
   for (const x of rows) {
     if (!x.verified || !x.r) continue;
     const k = slotKey(x.s);
-    const c = acc.get(k) ?? { brand: x.s.brand_id, platform: x.s.platform_id, hour: x.hour, gmv: 0, jam: 0, views: 0, pembeli: 0, n: 0 };
+    const c = acc.get(k) ?? { brand: x.s.brand_id, platform: x.s.platform_id, hour: x.hour, gmv: 0, jam: 0, views: 0, pembeli: 0, pesanan: 0, n: 0 };
     c.gmv += nz(x.r.gmv);
     c.jam += x.m?.jam ?? 0;
     c.views += nz(x.r.views);
     c.pembeli += nz(x.r.pembeli);
+    c.pesanan += nz(x.r.pesanan);
     c.n++;
     acc.set(k, c);
   }
   return [...acc.values()]
-    .map((c) => ({ ...c, label: `${L.brandName(c.brand)} · ${L.platformName(c.platform)} · ${String(c.hour).padStart(2, "0")}.00`, gmv_jam: ratio(c.gmv, c.jam), views_jam: ratio(c.views, c.jam), konversi: ratio(c.pembeli, c.views) }))
+    .map((c) => ({ ...c, label: `${L.brandName(c.brand)} · ${L.platformName(c.platform)} · ${String(c.hour).padStart(2, "0")}.00`, gmv_jam: ratio(c.gmv, c.jam), views_jam: ratio(c.views, c.jam), konversi: ratio(c.pesanan, c.views) }))
     .sort((a, b) => nz(b.gmv_jam) - nz(a.gmv_jam));
 }
 
@@ -489,6 +490,7 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
     return tot ? menitAbsen(a.id) / tot : 1 / hs.length;
   };
 
+  const peranCount = new Map<string, { host: number; op: number }>();
   for (const x of rows) {
     const past = x.s.selesai_at < now;
     const sMin = Math.round((new Date(x.s.selesai_at).getTime() - new Date(x.s.mulai_at).getTime()) / 60_000);
@@ -496,6 +498,9 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
       const peran = (a.peran === "op" ? "op" : "host") as "host" | "op";
       const p = get(a.user_id, peran);
       const sh = peran === "host" ? hostShare(x, a) : 1;
+      const pc = peranCount.get(a.user_id) ?? { host: 0, op: 0 };
+      pc[peran]++;
+      peranCount.set(a.user_id, pc);
       p.sesi++;
       p.menit_terjadwal += sMin;
       p.jam_per_brand[x.s.brand_id] = (p.jam_per_brand[x.s.brand_id] ?? 0) + sMin / 60;
@@ -551,10 +556,10 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
         p.pesanan += nz(r.pesanan) * sh;
         p.pembeli += nz(r.pembeli) * sh;
         p.items += nz(r.item_terjual) * sh;
-        p.komentar += nz(r.komentar);
-        p.follower += nz(r.follower_baru);
-        p.klik += nz(r.klik_produk);
-        p.impresi += nz(r.impresi_produk);
+        p.komentar += nz(r.komentar) * sh;
+        p.follower += nz(r.follower_baru) * sh;
+        p.klik += nz(r.klik_produk) * sh;
+        p.impresi += nz(r.impresi_produk) * sh;
         p.peringatan += nz(r.jumlah_peringatan);
         const pk = peakAcc.get(a.user_id) ?? { peak: 0, conc: 0, nPeak: 0, nConc: 0 };
         if (r.peak_viewers !== null) {
@@ -628,6 +633,9 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
   }
 
   for (const p of out.values()) {
+    // Peran utama dalam periode = peran yang paling sering dijalani (seri → host), bukan penugasan pertama.
+    const pc = peranCount.get(p.user_id);
+    if (pc) p.peran = pc.op > pc.host ? "op" : "host";
     p.gmv_jam = ratio(p.gmv, p.jam_live);
     p.pesanan_jam = ratio(p.pesanan, p.jam_live);
     p.penonton_jam = ratio(p.views, p.jam_live);
@@ -954,8 +962,6 @@ export async function leaderboard(
     }
     return w ? sum / w : null;
   };
-  const totalBobot = Object.values(wh).reduce((a, b) => a + (b || 0), 0) || 100;
-  const bobotAda = totalBobot - (wh.qc || 0) || 1;
 
   const score = (comp: Record<string, number | null>, w: Record<string, number>) => {
     let s = 0, tw = 0;
@@ -983,8 +989,11 @@ export async function leaderboard(
       for (const k of LEADER_INDEKS) komponen[k] = poinIndeks(wh[k] || 0, r[k]);
       for (const [k, v] of Object.entries(persen)) komponen[k] = poinPersen(wh[k] || 0, v);
       komponen.qc = null;
+      // L2: komponen tanpa data (mis. Shopee tanpa penonton → GPM/konversi kosong) tidak ikut; skor dinormalkan ke 100.
+      for (const k of [...LEADER_INDEKS, ...Object.keys(persen)] as string[]) if (nilai[k] === null) komponen[k] = null;
+      const bobotHost = [...LEADER_INDEKS, ...Object.keys(persen)].reduce((a, k) => a + (nilai[k] === null ? 0 : wh[k] || 0), 0);
       const total = Object.entries(komponen).reduce((a, [, v]) => a + nz(v), 0);
-      host.push({ user_id: p.user_id, nama: p.nama, peran: "host", skor: (total / bobotAda) * 100, peringkat: 0, memenuhi: p.jam_live >= minJam, komponen, nilai, badges: [], jam_live: p.jam_live, sesi: p.sesi, estimasi: p.sesi_estimasi, info: leaderInfo(p) });
+      host.push({ user_id: p.user_id, nama: p.nama, peran: "host", skor: bobotHost ? (total / bobotHost) * 100 : 0, peringkat: 0, memenuhi: p.jam_live >= minJam, komponen, nilai, badges: [], jam_live: p.jam_live, sesi: p.sesi, estimasi: p.sesi_estimasi, info: leaderInfo(p) });
     } else {
       const comp = {
         laporan_tepat: p.laporan_diisi ? (p.laporan_tepat / p.laporan_diisi) * 100 : null,

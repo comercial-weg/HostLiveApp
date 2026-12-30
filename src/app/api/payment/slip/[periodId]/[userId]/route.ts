@@ -1,3 +1,4 @@
+import { decrypt } from "@/lib/crypto";
 import { all, find } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
 import { Pdf, nextDocNumber, pdfResponse, rp, terbilang } from "@/lib/pdf";
@@ -46,7 +47,7 @@ export function GET(_req: Request, ctx: { params: Promise<{ periodId: string; us
     await pdf.kop("SLIP FEE", `Periode ${fmtDate(p.tgl_mulai)} – ${fmtDate(p.tgl_selesai)}`);
     pdf.info([
       ["Nama", usr?.nama_lengkap ?? "-"],
-      ["Rekening", prof ? `${prof.bank} · ${prof.no_rekening} · a/n ${prof.nama_rekening}` : "-"],
+      ["Rekening", prof ? `${prof.bank} · ${decrypt(prof.no_rekening)} · a/n ${prof.nama_rekening}` : "-"],
       ["Status", reqs.length ? reqs.map((r) => `${r.nomor_dokumen} (${r.status.replace(/_/g, " ")})`).join(", ") : p.status],
       ["Tanggal bayar", paid ? fmtDate(paid, true) : "Belum dibayar"],
     ]);

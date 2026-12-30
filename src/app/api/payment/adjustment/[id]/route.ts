@@ -1,3 +1,4 @@
+import { decrypt } from "@/lib/crypto";
 import { find } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
 import { Pdf, pdfResponse, rp } from "@/lib/pdf";
@@ -35,7 +36,7 @@ export function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
     ];
     if (data.tanggal) rows.push(["Tanggal", fmtDate(data.tanggal)]);
     if (data.perubahan) rows.push(["Perubahan tracker", Object.entries(data.perubahan).map(([k, v]) => `${k} = ${v}`).join(", ")]);
-    if (data.rekening) rows.push(["Rekening baru", `${data.rekening.bank} · ${data.rekening.no_rekening} · a/n ${data.rekening.nama_rekening}`]);
+    if (data.rekening) rows.push(["Rekening baru", `${data.rekening.bank} · ${decrypt(data.rekening.no_rekening)} · a/n ${data.rekening.nama_rekening}`]);
     if (a.membatalkan_id) rows.push(["Membatalkan", (await find("adjustments", a.membatalkan_id, { includeDeleted: true }))?.nomor ?? a.membatalkan_id]);
     rows.push(["Bukti", a.bukti_url ? "Terlampir di sistem" : "-"]);
     pdf.info(rows);

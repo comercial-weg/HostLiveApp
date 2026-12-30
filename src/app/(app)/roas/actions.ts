@@ -110,8 +110,8 @@ export const saveTarifLemburAction = safe(async (_p: ActionResult | null, fd: Fo
 /** Gaji bulanan host karyawan — rahasia (bagian 6). */
 export const saveGajiAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser();
-  const me = await find("users", u.id);
-  if (!hasRole(u, "super_admin", "finance", "hr") && !canSeeGaji(u, await getSettings(), me ?? undefined)) throw new RuleError("Hanya Finance atau HR yang mengisi gaji.");
+  // Pengaturan gaji_boleh_lihat hanya memberi hak melihat, bukan mengubah.
+  if (!hasRole(u, "super_admin", "finance", "hr")) throw new RuleError("Hanya Finance atau HR yang mengisi gaji.");
   const userId = str(fd, "user_id");
   const gaji = numOrNull(fd, "gaji_bulanan");
   const mulai = str(fd, "berlaku_mulai");

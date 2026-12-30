@@ -281,8 +281,8 @@ export async function find<T extends TableName>(
   );
 }
 
-export async function findOrThrow<T extends TableName>(table: T, id: string): Promise<Row<T>> {
-  const r = await find(table, id);
+export async function findOrThrow<T extends TableName>(table: T, id: string, opts?: { fresh?: boolean }): Promise<Row<T>> {
+  const r = await find(table, id, opts);
   if (!r) throw new NotFoundError(`${table} ${id} tidak ditemukan`);
   return r;
 }

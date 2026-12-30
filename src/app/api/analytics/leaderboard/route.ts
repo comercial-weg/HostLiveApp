@@ -1,5 +1,5 @@
 import { currentUser } from "@/lib/auth";
-import { can, isManagerial } from "@/lib/rbac";
+import { can, canSeeBrand, isManagerial } from "@/lib/rbac";
 import { leaderboardWithRising } from "@/lib/domain/analytics";
 import { todayWib } from "@/lib/time";
 import { r2, spObj, xlsxResponse } from "../_xlsx";
@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const bulan = /^\d{4}-\d{2}$/.test(sp.bulan ?? "") ? sp.bulan : todayWib().slice(0, 7);
   const reguler = sp.sesi === "reguler";
   const lb = await leaderboardWithRising(bulan, sp.brand ?? "", { reguler });
-  const detail = isManagerial(u);
+  const detail = isManagerial(u) && (u.brandIds === "all" || (!!sp.brand && canSeeBrand(u, sp.brand)));
   const out = [...lb.host, ...lb.op].map((r) => ({
     Peran: r.peran.toUpperCase(), Peringkat: r.peringkat || "-", Nama: r.nama, Skor: r2(r.skor, 1), "Memenuhi syarat": r.memenuhi ? "ya" : "tidak",
     "Jam live": r2(r.jam_live, 1), "Jam hadir": r2(r.info?.jam_hadir ?? 0, 1), Sesi: r.sesi, Lencana: r.badges.join(", "),

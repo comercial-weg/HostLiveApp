@@ -1,7 +1,7 @@
 import "server-only";
-import { all, insert, nowIso, Row, RuleError, update, type Actor } from "../db";
+import { all, insert, nowIso, Row, RuleError, serialize, update, type Actor } from "../db";
 import { SessionUser, canSeeBrand, hasRole } from "../rbac";
-import { addDays, fmtDate, mondayOf } from "../time";
+import { addDays, fmtDate, mondayOf, todayWib } from "../time";
 import { loadLookups, sessionLabel } from "./common";
 
 /**
@@ -35,6 +35,13 @@ export async function loadLocks() {
   return activeLocks(await all("data_locks", { fresh: true }));
 }
 
+/** D1: data minggu yang sudah dikunci tidak boleh berubah dari jalur mana pun (laporan, koreksi, impor). */
+export async function assertNotLocked(s: Pick<Row<"live_sessions">, "brand_id" | "tanggal">) {
+  if ((await loadLocks()).has(lockKey(s.brand_id, s.tanggal))) {
+    throw new RuleError("Data minggu ini sudah final (dikunci Koordinator di Status data). Buka kunci dulu bila angka perlu diubah.");
+  }
+}
+
 export function canLockData(u: SessionUser) {
   return hasRole(u, "super_admin", "koordinator");
 }
@@ -54,7 +61,7 @@ export async function weekData(brandId: string, monday: string) {
   const now = nowIso();
   const repBy = new Map(reports.filter((r) => !r.deleted_at).map((r) => [r.session_id, r]));
   const rows: SesiData[] = sessions
-    .filter((s) => s.brand_id === brandId && s.tanggal >= monday && s.tanggal <= sunday && s.status !== "batal" && s.selesai_at <= now)
+    .filter((s) => s.brand_id === brandId && s.tanggal >= monday && s.tanggal <= sunday && s.status !== "batal" && s.status !== "kosong" && s.selesai_at <= now)
     .sort((a, b) => a.mulai_at.localeCompare(b.mulai_at))
     .map((s) => {
       const r = repBy.get(s.id);
@@ -83,6 +90,8 @@ export async function lockWeek(u: SessionUser, brandId: string, monday: string, 
   if (!canLockData(u)) throw new RuleError("Hanya Koordinator atau Super Admin yang mengunci data.");
   if (!canSeeBrand(u, brandId)) throw new RuleError("Brand ini di luar lingkup Anda.");
   if (mondayOf(monday) !== monday) throw new RuleError("Minggu harus dimulai hari Senin.");
+  if (addDays(monday, 6) >= todayWib()) throw new RuleError("Minggu ini belum selesai. Kunci setelah hari Minggu lewat dan semua file sudah diunggah.");
+  return serialize(`data-lock:${brandId}|${monday}`, async () => {
   const w = await weekData(brandId, monday);
   if (w.terkunci) throw new RuleError("Minggu ini sudah dikunci.");
   if (!w.rows.length) throw new RuleError("Belum ada sesi yang selesai di minggu ini.");
@@ -94,14 +103,19 @@ export async function lockWeek(u: SessionUser, brandId: string, monday: string, 
   if (masalah.length) throw new RuleError(`Belum bisa dikunci: ${masalah.join(", ")}. Selesaikan dulu di daftar cek.`);
   await insert("data_locks", { brand_id: brandId, minggu: monday, dikunci_oleh: u.id, dikunci_at: nowIso(), dibuka_oleh: "", dibuka_at: "", alasan_buka: "" }, actor);
   return w.rows.length;
+  });
 }
 
 export async function unlockWeek(u: SessionUser, brandId: string, monday: string, alasan: string, actor: Actor) {
   if (!canLockData(u)) throw new RuleError("Hanya Koordinator atau Super Admin yang membuka kunci data.");
   if (!alasan.trim()) throw new RuleError("Isi alasan membuka kunci.");
-  const lock = (await all("data_locks", { fresh: true })).find((l) => !l.deleted_at && !l.dibuka_at && l.brand_id === brandId && l.minggu === monday);
-  if (!lock) throw new RuleError("Minggu ini tidak sedang dikunci.");
-  await update("data_locks", lock.id, { dibuka_oleh: u.id, dibuka_at: nowIso(), alasan_buka: alasan.trim() }, actor, "buka kunci data");
+  if (!canSeeBrand(u, brandId)) throw new RuleError("Brand ini di luar lingkup Anda.");
+  return serialize(`data-lock:${brandId}|${monday}`, async () => {
+    // Buka semua baris kunci aktif (jaga-jaga bila pernah tercatat dobel).
+    const locks = (await all("data_locks", { fresh: true })).filter((l) => !l.deleted_at && !l.dibuka_at && l.brand_id === brandId && l.minggu === monday);
+    if (!locks.length) throw new RuleError("Minggu ini tidak sedang dikunci.");
+    for (const lock of locks) await update("data_locks", lock.id, { dibuka_oleh: u.id, dibuka_at: nowIso(), alasan_buka: alasan.trim() }, actor, "buka kunci data");
+  });
 }
 
 /** O2: koordinator sudah mengecek selisih → angka file dipakai, status terverifikasi. */
