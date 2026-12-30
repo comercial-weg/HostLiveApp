@@ -7,9 +7,10 @@ import { Alert, Badge, Card, Field, PageHeader, Stat, StatusBadge, Table, Td, bt
 import { ActionButton, Form, Submit } from "@/components/form";
 import {
   JENIS_JAM_LABEL, PAYMENT_ROLES, RECOMPUTE_OK, REQ_JENIS_LABEL, canActOn, canFinance, canManagePayment, formRows,
-  latestRequests, loadCtx, nextPending, periodAssignments, sumNominal, canUploadWetSignature, jalurOf, paymentScope, isBrandApprovalOnly, isSignatoryOnly } from "@/lib/domain/payment";
+  latestRequests, loadCtx, nextPending, periodAssignments, sumNominal, selfApproval, hrOnly, tahapPeriode, tahapRequest, canUploadWetSignature, jalurOf, paymentScope, isBrandApprovalOnly, isSignatoryOnly } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
-import { advanceAction, computeAction, decideAction, paidAction, submitAction, wetApprovalAction } from "../actions";
+import { advanceAction, computeAction, decideAction, paidAction, returnAction, submitAction, wetApprovalAction } from "../actions";
+import { TahapBadge, TahapStepper } from "@/components/tahap-bayar";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +56,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
     <div className="space-y-5">
       <PageHeader
         title={`${p.jenis === "bulanan_lembur" ? "Karyawan: transport & penyesuaian" : "Fee freelance"} · ${fmtDate(p.tgl_mulai)} – ${fmtDate(p.tgl_selesai)}`}
-        desc={<span className="inline-flex items-center gap-2">Status <StatusBadge status={p.status} /> · cutoff {fmtDateTime(p.cutoff_at)}</span>}
+        desc={<span className="inline-flex items-center gap-2 text-xs">Status rinci <StatusBadge status={p.status} /> · cutoff {fmtDateTime(p.cutoff_at)}</span>}
         actions={
           <>
             {p.jenis === "bulanan_lembur" && items.some((i) => i.jenis_jam.startsWith("lembur")) && <a className={btn.secondary} href={`/api/payment/lembur/${p.id}`} target="_blank">PDF Rekap lembur HR (periode lama)</a>}
@@ -63,6 +64,7 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
           </>
         }
       />
+      <TahapStepper tahap={tahapPeriode(p, latestRequests(requests, p.id))} />
 
       <div className="grid gap-3 sm:grid-cols-4">
         <Stat label="Total periode" value={rupiah(sumNominal(items))} />
@@ -114,9 +116,9 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                 <div key={r.id} id={`req-${r.id}`} className={`rounded-lg border p-3 ${latest.has(r.id) ? "border-slate-200" : "border-dashed border-slate-200 opacity-70"}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="font-medium">{r.nomor_dokumen}{r.revisi ? ` · revisi ${r.revisi}` : ""} <StatusBadge status={r.status} /></div>
+                      <div className="font-medium">{r.nomor_dokumen}{r.revisi ? ` · revisi ${r.revisi}` : ""} <TahapBadge tahap={tahapRequest(r.status)} /></div>
                       <div className="text-xs text-slate-500">{ctx.L.brandName(r.brand_id)} · {REQ_JENIS_LABEL[r.jenis] ?? r.jenis} · {rupiah(r.total)} · diajukan {ctx.L.userName(r.diajukan_oleh)} {fmtDateTime(r.diajukan_at)}</div>
-                      {r.catatan_tolak && <div className="mt-1 text-xs text-rose-700">Ditolak: {r.catatan_tolak}</div>}
+                      {r.catatan_tolak && <div className="mt-1 text-xs text-rose-700">Dikembalikan: {r.catatan_tolak.replace(/^Dikembalikan Finance: /, "Finance — ")}</div>}
                       {fullyApproved && (
                         <div className="mt-1 text-xs">
                           {jalurOf(r.jalur_approval) === "basah" ? (
@@ -163,7 +165,10 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                       </li>
                     ))}
                   </ol>
-                  {myTurn && (
+                  {myTurn && (selfApproval(u, r, next) || hrOnly(u)) && (
+                    <Alert tone="amber">{hrOnly(u) ? "HR tidak menyetujui pembayaran." : "Ini pengajuan Anda sendiri; pengaju tidak bisa menyetujuinya. Minta penyetuju lain."}</Alert>
+                  )}
+                  {myTurn && !selfApproval(u, r, next) && !hrOnly(u) && (
                     <Form action={decideAction} className="mt-3 flex flex-wrap items-end gap-2">
                       <input type="hidden" name="request_id" value={r.id} />
                       <div className="min-w-[220px] flex-1"><Field label="Catatan (wajib jika menolak)"><input name="catatan" className={input} /></Field></div>
@@ -195,6 +200,13 @@ export default async function PeriodDetail({ params }: { params: Promise<{ id: s
                         </div>
                       </Form>
                     </div>
+                  )}
+                  {finance && latest.has(r.id) && ["diajukan", "disetujui_sebagian", "disetujui"].includes(r.status) && (
+                    <Form action={returnAction} className="mt-3 flex flex-wrap items-end gap-2" confirm="Kembalikan pengajuan ini ke koordinator? Angkanya bisa dihitung ulang setelah dikembalikan.">
+                      <input type="hidden" name="request_id" value={r.id} />
+                      <div className="min-w-[220px] flex-1"><Field label="Catatan perbaikan untuk koordinator"><input name="catatan" required className={input} /></Field></div>
+                      <Submit kind="secondary">Kembalikan ke koordinator</Submit>
+                    </Form>
                   )}
                   {finance && r.status === "disetujui" && latest.has(r.id) && (
                     <Form action={paidAction} className="mt-3 grid gap-2 sm:grid-cols-3 sm:items-end">

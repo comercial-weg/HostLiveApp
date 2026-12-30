@@ -4,6 +4,8 @@ import { all } from "@/lib/db";
 import { isOpOnly, isHostOrOp } from "@/lib/rbac";
 import { redirect } from "next/navigation";
 import { addDays, fmtDate, fmtRange, mondayOf, todayWib } from "@/lib/time";
+import { TahapBadge } from "@/components/tahap-bayar";
+import { tahapRequest } from "@/lib/domain/payment-tahap";
 import { Alert, Badge, Card, Field, PageHeader, Stat, StatusBadge, Table, Td, input, num, rupiah } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { workerKind } from "@/lib/domain/common";
@@ -161,12 +163,12 @@ export default async function FeeSaya() {
               </Td>
               <Td>{h.adj ? rupiah(h.adj) : "-"}</Td>
               <Td><b>{rupiah(h.total)}</b></Td>
-              <Td><StatusBadge status={h.status} /></Td>
+              <Td><TahapBadge tahap={tahapRequest(h.status)} /></Td>
               <Td>
                 {h.tanggalBayar ? fmtDate(h.tanggalBayar) : "-"}
                 {h.proofUrl && !opOnly && <div><a className="text-xs text-link underline" href={h.proofUrl} target="_blank">bukti transfer</a></div>}
               </Td>
-              <Td><a className="text-xs text-link hover:underline" href={`/api/payment/slip/${h.p.id}/${u.id}`} target="_blank">Slip PDF</a></Td>
+              <Td>{h.status === "dibayar" ? <a className="text-xs text-link hover:underline" href={`/api/payment/slip/${h.p.id}/${u.id}`} target="_blank">Slip PDF</a> : <span className="text-xs text-slate-400">slip setelah dibayar</span>}</Td>
             </tr>
           ))}
         </Table>

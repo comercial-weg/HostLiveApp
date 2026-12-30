@@ -8,6 +8,8 @@ import { fmtJam, lemburRange, loadLemburData } from "@/lib/domain/lembur";
 import { Badge, Card, Field, LinkBtn, PageHeader, StatusBadge, Table, Td, input, rupiah } from "@/components/ui";
 import { Form, Submit } from "@/components/form";
 import { createPeriodAction } from "./actions";
+import { TahapBadge } from "@/components/tahap-bayar";
+import { TAHAP_LABEL, TAHAP_TONE, tahapPeriode, tahapRequest } from "@/lib/domain/payment-tahap";
 import { PAYMENT_ROLES, canManagePayment, latestRequests, loadCtx, nextPending, paymentScope, REQ_JENIS_LABEL } from "@/lib/domain/payment";
 import type { Item } from "@/lib/domain/payment";
 
@@ -139,11 +141,11 @@ export default async function PembayaranPage() {
               <tr key={p.id}>
                 <Td>{fmtDate(p.tgl_mulai)} – {fmtDate(p.tgl_selesai)}</Td>
                 <Td>{p.jenis === "bulanan_lembur" ? "Karyawan bulanan" : "Freelance mingguan"}</Td>
-                <Td><StatusBadge status={p.status} /></Td>
+                <Td><TahapBadge tahap={tahapPeriode(p, reqs)} /></Td>
                 <Td className="space-x-1">
                   {reqs.map((r) => (
-                    <Badge key={r.id} tone={r.status === "dibayar" ? "green" : r.status === "ditolak" ? "red" : "amber"}>
-                      {r.nomor_dokumen.split("/").slice(-1)[0]} {r.status.replace(/_/g, " ")}
+                    <Badge key={r.id} tone={TAHAP_TONE[tahapRequest(r.status)]}>
+                      {r.nomor_dokumen.split("/").slice(-1)[0]} {TAHAP_LABEL[tahapRequest(r.status)].toLowerCase()}
                     </Badge>
                   ))}
                 </Td>

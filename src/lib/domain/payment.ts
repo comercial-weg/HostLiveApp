@@ -5,6 +5,9 @@ import { getSettings, parseRange } from "../settings";
 import { notify, usersWithRole } from "../notify";
 import { formatNomor, loadLookups, workerKind } from "./common";
 import { addDays, fmtDate, mondayOf, todayWib, wibParts } from "../time";
+import { tahapPeriode, tahapRequest, TAHAP_LABEL, TAHAP_TONE } from "./payment-tahap";
+export { tahapPeriode, tahapRequest, TAHAP_LABEL, TAHAP_TONE };
+export type { TahapBayar } from "./payment-tahap";
 import { adjustmentBrand, adjustmentDate, hasMoneyEffect, jenisLabel, parseAlasan } from "./adjustment";
 import { decrypt } from "../crypto";
 
@@ -298,7 +301,7 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
   return serialize("payment", async () => {
     const p = await findOrThrow("payment_periods", periodId);
     if (!RECOMPUTE_OK.has(p.status)) throw new RuleError(`Periode berstatus ${p.status}; tidak bisa dihitung ulang`);
-    const [items0, requests] = await Promise.all([all("payment_items", { fresh: true }), all("payment_requests", { fresh: true })]);
+    const [items0, requests, periods] = await Promise.all([all("payment_items", { fresh: true }), all("payment_requests", { fresh: true }), all("payment_periods", { fresh: true })]);
     const ctx = await loadCtx();
     const lockedReq = new Set(requests.filter((r) => LOCKED_REQ.has(r.status)).map((r) => r.id));
 
@@ -320,6 +323,16 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
     }
 
     const scope = periodScope(p);
+    // Spesifikasi FN6: koreksi yang tanggalnya jatuh di periode yang sudah diajukan/dibayar
+    // masuk ke periode berikutnya yang masih terbuka (yang paling awal), bukan hilang.
+    const samaJenis = periods.filter((x) => x.jenis === p.jenis);
+    const carriedHere = (date: string) => {
+      if (date >= p.tgl_mulai) return false;
+      const asal = samaJenis.find((x) => date >= x.tgl_mulai && date <= x.tgl_selesai);
+      if (!asal || RECOMPUTE_OK.has(asal.status)) return false;
+      const tujuan = samaJenis.filter((x) => x.tgl_mulai > date && RECOMPUTE_OK.has(x.status)).sort((a, b) => a.tgl_mulai.localeCompare(b.tgl_mulai))[0];
+      return tujuan?.id === p.id;
+    };
     const newItems: (NewRow<"payment_items"> & { brand_id?: string; tanggal?: string })[] = [];
     const skipped: string[] = [];
     const missing = new Set<string>();
@@ -399,7 +412,7 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
       if (taken.has(`adj|${adj.id}`)) continue;
       if (workerKind(adj.user_id, ctx.L).status_kerja !== scope) continue;
       const date = await adjustmentDate(adj);
-      if (adj.period_id ? adj.period_id !== p.id : date < p.tgl_mulai || date > p.tgl_selesai) continue;
+      if (adj.period_id ? adj.period_id !== p.id : !(date >= p.tgl_mulai && date <= p.tgl_selesai) && !carriedHere(date)) continue;
       const brand = await adjustmentBrand(adj, ctx.L);
       const asg = adj.assignment_id ? ctx.assignment.get(adj.assignment_id) : undefined;
       const kind = workerKind(adj.user_id, ctx.L, asg?.peran);
@@ -601,6 +614,33 @@ export function canActOn(u: SessionUser, ap: Row<"payment_approvals">) {
   return ap.user_id === u.id || hasRole(u, "super_admin");
 }
 
+/**
+ * Spesifikasi bagian 4 (hak akses): HR mengelola data host dan kontrak, tetapi tidak menyetujui
+ * pembayaran. Akun yang juga punya peran penyetuju (Finance, Manager, penandatangan, dst.) tetap boleh.
+ */
+export function hrOnly(u: SessionUser) {
+  return hasRole(u, "hr") && !hasRole(u, "super_admin", "finance", "manager", "signatory", "brand_approval", "koordinator");
+}
+
+/** FN3: pengaju tidak bisa menyetujui pengajuannya sendiri (juga bila tercatat sebagai penandatangan). */
+export function selfApproval(u: SessionUser, req: Pick<Row<"payment_requests">, "diajukan_oleh">, ap?: Pick<Row<"payment_approvals">, "user_id">) {
+  return Boolean(req.diajukan_oleh) && (req.diajukan_oleh === u.id || ap?.user_id === req.diajukan_oleh);
+}
+
+/** FN3: Finance mengembalikan pengajuan ke koordinator dengan catatan (sebelum dibayar). */
+export async function returnRequest(u: SessionUser, requestId: string, catatan: string, actor: Actor) {
+  if (!canFinance(u)) throw new RuleError("Hanya Finance yang bisa mengembalikan pengajuan");
+  if (!catatan.trim()) throw new RuleError("Isi catatan perbaikan untuk koordinator");
+  return serialize("payment", async () => {
+    const req = await findOrThrow("payment_requests", requestId);
+    if (!["diajukan", "disetujui_sebagian", "disetujui"].includes(req.status)) throw new RuleError(`Pengajuan berstatus ${req.status.replace(/_/g, " ")}; tidak bisa dikembalikan`);
+    const p = await findOrThrow("payment_periods", req.period_id);
+    await update("payment_requests", req.id, { status: "ditolak", catatan_tolak: `Dikembalikan Finance: ${catatan.trim()}` }, actor, "kembalikan");
+    await update("payment_periods", p.id, { status: "direview" }, actor, "dikembalikan finance");
+    await notify([req.diajukan_oleh], "pembayaran_dikembalikan", { dokumen: `form ${req.nomor_dokumen}`, catatan: catatan.trim() }, { link: `/pembayaran/${p.id}` });
+  });
+}
+
 export async function decideRequest(u: SessionUser, requestId: string, keputusan: "setuju" | "tolak", catatan: string, actor: Actor) {
   return serialize("payment", async () => {
     const req = await findOrThrow("payment_requests", requestId);
@@ -609,6 +649,8 @@ export async function decideRequest(u: SessionUser, requestId: string, keputusan
     const ap = nextPending(aps);
     if (!ap) throw new RuleError("Tidak ada persetujuan yang menunggu");
     if (!canActOn(u, ap)) throw new RuleError("Belum giliran Anda menyetujui pengajuan ini");
+    if (keputusan === "setuju" && selfApproval(u, req, ap)) throw new RuleError("Pengaju tidak bisa menyetujui pengajuannya sendiri. Minta penyetuju lain atau Super Admin lain.");
+    if (keputusan === "setuju" && hrOnly(u)) throw new RuleError("HR tidak menyetujui pembayaran.");
     if (keputusan === "tolak" && !catatan.trim()) throw new RuleError("Isi alasan penolakan");
     // Aturan 9: salin nama dan jabatan saat menyetujui.
     const sig = ap.signatory_id ? await find("signatories", ap.signatory_id) : undefined;
@@ -701,6 +743,7 @@ export async function approveWetSignature(
     const aps = (await all("payment_approvals", { fresh: true })).filter((a) => a.request_id === requestId).sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
     const pending = aps.filter((a) => !a.keputusan);
     if (!pending.length) throw new RuleError("Semua penandatangan sudah menyetujui");
+    if (pending.some((a) => selfApproval(u, req, a) && a.user_id === req.diajukan_oleh)) throw new RuleError("Pengaju tercatat sebagai penandatangan yang menunggu; pengaju tidak bisa menyetujui pengajuannya sendiri.");
     const today = todayWib();
     const minDate = req.diajukan_at ? wibParts(req.diajukan_at).date : "";
     const dates = new Map<string, string>();

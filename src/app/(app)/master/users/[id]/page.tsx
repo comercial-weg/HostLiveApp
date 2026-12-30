@@ -155,7 +155,7 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
             )}
           </Card>
           {hostFreelance && (
-            <Card title="Tier fee host freelance">
+            <Card id="tier" title="Tier fee host freelance">
               <p className="mb-2 text-sm">
                 Tier saat ini: {tierNow ? <b>{namaTier(settings, tierNow)}</b> : <Badge tone="amber">belum ada tier</Badge>}
                 <span className="block text-xs text-slate-500">Nilai per jam tiap tier diatur di Data Master → Rate card. Tier baru selalu aktif hari Senin; fee sesi memakai tier yang berlaku pada tanggal sesi, jadi riwayat dan bayaran yang sudah dikunci tidak berubah. Tanpa tier dipakai tarif &quot;Semua tier&quot; (Rp75.000/jam).</span>
@@ -203,7 +203,7 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
       )}
 
       {user && (
-        <Card title="Kontrak">
+        <Card id="kontrak" title="Kontrak">
           <Table head={["Jenis", "Brand", "Tarif awal", "Mulai", "Selesai", "Ditandatangani", "Status"]} empty={!contracts.length}>
             {contracts.map((c) => (
               <tr key={c.id}>
@@ -212,7 +212,7 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
                 <Td>{c.tarif_awal ? rupiah(c.tarif_awal) : "-"}</Td>
                 <Td>{fmtDate(c.mulai)}</Td>
                 <Td>{c.selesai ? fmtDate(c.selesai) : "—"}</Td>
-                <Td>{c.ditandatangani_at ? fmtDate(c.ditandatangani_at) : "-"}</Td>
+                <Td>{c.ditandatangani_at ? fmtDate(c.ditandatangani_at) : "-"}{c.file_pdf && <> · <a className="text-link underline" href={c.file_pdf} target="_blank">file</a></>}</Td>
                 <Td><StatusBadge status={c.status} /></Td>
               </tr>
             ))}
@@ -230,6 +230,7 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
               <Field label="Selesai"><input type="date" name="selesai" className={input} /></Field>
               <Field label="Tarif awal (Rp/jam)"><input type="number" name="tarif_awal" className={input} /></Field>
               <Field label="Ditandatangani"><input type="date" name="ditandatangani" className={input} /></Field>
+              <Field label="File kontrak (PDF/foto)"><input type="file" name="file_kontrak" accept="application/pdf,image/*" className={input} /></Field>
               <Field label="Status">
                 <select name="status" className={input}>
                   <option value="aktif">Aktif</option>

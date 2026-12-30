@@ -7,7 +7,7 @@ import { JENIS_JAM_LABEL, cleanKeterangan, isBrandApprovalOnly, isHostFeeItem, i
 import type { Item } from "@/lib/domain/payment";
 import { HttpError, handle } from "../../../_lib";
 
-/** Slip fee per orang per periode. Pemilik slip selalu boleh; pengelola sesuai brand. */
+/** Slip fee per orang per periode. Pemilik slip setelah dibayar; pengelola sesuai brand. */
 export function GET(_req: Request, ctx: { params: Promise<{ periodId: string; userId: string }> }) {
   return handle(async () => {
     const { periodId, userId } = await ctx.params;
@@ -25,6 +25,14 @@ export function GET(_req: Request, ctx: { params: Promise<{ periodId: string; us
       if (isBrandApprovalOnly(u)) its = its.filter((i) => isHostFeeItem(i, c, p));
     }
     if (!its.length) throw new HttpError(404, "Tidak ada item pembayaran untuk orang ini di periode ini");
+    // Spesifikasi FN7 + status "Dibayar": slip muncul di akun host setelah pembayarannya dicatat.
+    // Pengelola (Koordinator/Finance/dst.) tetap bisa melihat slip sebelum dibayar untuk pengecekan.
+    const manager = hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr", "brand_approval");
+    if (u.id === userId && !manager) {
+      const paidReq = new Set(requests.filter((r) => r.status === "dibayar").map((r) => r.id));
+      its = its.filter((i) => i.request_id && paidReq.has(i.request_id));
+      if (!its.length) throw new HttpError(404, "Slip tersedia setelah pembayaran periode ini dicatat Finance");
+    }
     const key = `${p.id}:${userId}`;
     const nomor = docs.find((d) => d.jenis === "slip" && d.sumber_id === key)?.nomor ?? (await nextDocNumber("SLIP", todayWib()));
     const reqIds = new Set(its.map((i) => i.request_id).filter(Boolean));
