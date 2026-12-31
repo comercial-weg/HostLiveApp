@@ -9,6 +9,7 @@ import { addDays, fmtDate, fmtDateTime, mondayOf, todayWib } from "@/lib/time";
 import { Alert, Badge, Card, Field, PageHeader, Stat, Table, Td, chip, chipRow, input, rupiah } from "@/components/ui";
 import { ActionButton, Form, Submit } from "@/components/form";
 import { AutoForm } from "@/components/auto-form";
+import { fileStatusMinggu } from "@/lib/domain/bulk-import";
 import { lockWeekAction, resolveReportAction, unlockWeekAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export default async function StatusDataPage({ searchParams }: { searchParams: P
   const brand = brands.find((b) => b.id === sp.brand) ?? brands[0];
   const minggu = /^\d{4}-\d{2}-\d{2}$/.test(sp.minggu ?? "") ? mondayOf(sp.minggu!) : addDays(mondayOf(todayWib()), -7);
   if (!brand) return <PageHeader title="Status data" desc="Belum ada brand." />;
-  const w = await weekData(brand.id, minggu);
+  const [w, fs] = await Promise.all([weekData(brand.id, minggu), fileStatusMinggu(brand.id, minggu)]);
   const kunci = canLockData(u);
   const cek = w.rows.filter((x) => x.status === "selisih" || x.status === "sementara" || x.status === null);
   const rata = w.rows.filter((x) => x.bagiRata);
@@ -54,6 +55,22 @@ export default async function StatusDataPage({ searchParams }: { searchParams: P
         <Stat label="Final" value={w.jumlah.final} />
         <Stat label="Tanpa laporan" value={w.jumlah.tanpa} />
       </div>
+
+      <Card title="File minggu ini">
+        <p className="mb-2 text-xs text-slate-500">{fs.sesiLengkap ? "Dua file sesi sudah masuk; leaderboard terhitung. File laporan boleh menyusul." : "Leaderboard menunggu dua file sesi: Shopee Live List dan TikTok Live Analysis."}</p>
+        <ul className="divide-y divide-slate-100 text-sm">
+          {fs.files.map((f) => (
+            <li key={f.jenis} className="flex flex-wrap items-center gap-2 py-2">
+              <Badge tone={f.status === "masuk" ? "green" : f.status === "ditolak" ? "red" : "gray"}>{f.status === "masuk" ? "Sudah masuk" : f.status === "ditolak" ? "Ditolak" : "Belum ada"}</Badge>
+              <span className="font-medium">{f.label}</span>
+              <span className="text-xs text-slate-500">{f.wajib ? "wajib" : "laporan"}</span>
+              {f.periodeBeda && <Badge tone="amber">Periode berbeda</Badge>}
+              {f.nama && <span className="w-full break-all text-xs text-slate-500 sm:w-auto">{f.nama}{f.waktu ? ` · ${fmtDateTime(f.waktu)}` : ""}</span>}
+              {f.pesan && <span className="w-full text-xs text-rose-700">{f.pesan}</span>}
+            </li>
+          ))}
+        </ul>
+      </Card>
 
       <Card title={w.terkunci ? "Minggu ini terkunci (final)" : "Kunci data minggu ini"}>
         {w.terkunci ? (

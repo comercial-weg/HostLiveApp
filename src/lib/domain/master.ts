@@ -71,6 +71,7 @@ export const MASTERS: MasterConfig[] = [
       { key: "nama", label: "Nama brand", type: "text", required: true },
       { key: "kategori", label: "Kategori", type: "select", options: KATEGORI_BRAND, required: true },
       { key: "logo_url", label: "URL logo", type: "text" },
+      { key: "akun_marketplace", label: "ID akun marketplace", type: "text", hint: "Shopee \"User Id\" dan TikTok \"ID Kreator\" milik brand ini, pisahkan dengan koma. Dipakai impor file untuk mengenali brand." },
       { key: "aktif", label: "Aktif", type: "bool", default: true },
     ],
     list: ["nama", "kategori", "aktif"],
