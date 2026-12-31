@@ -71,7 +71,8 @@ export default async function StatusDataPage({ searchParams }: { searchParams: P
           <div className="space-y-3 text-sm">
             <p>Kunci setelah semua file minggu ini diunggah dan tidak ada sesi selisih, sementara, atau tanpa laporan. Status pesanan masih bisa berubah setelah live, jadi unggah ulang file terbaru sebelum mengunci.</p>
             {w.lock?.dibuka_at && <p className="text-xs text-slate-500">Kunci terakhir dibuka {fmtDateTime(w.lock.dibuka_at)}: {w.lock.alasan_buka}</p>}
-            {kunci && cek.length === 0 && w.rows.length > 0 && (
+            {addDays(minggu, 6) >= todayWib() && <Alert tone="blue">Minggu ini belum selesai; kunci setelah hari Minggu lewat.</Alert>}
+            {kunci && cek.length === 0 && w.rows.length > 0 && addDays(minggu, 6) < todayWib() && (
               <Form action={lockWeekAction} confirm="Kunci data minggu ini? Semua sesi menjadi final.">
                 <input type="hidden" name="brand_id" value={brand.id} />
                 <input type="hidden" name="minggu" value={minggu} />

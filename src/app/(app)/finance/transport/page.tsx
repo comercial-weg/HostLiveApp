@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { all } from "@/lib/db";
 import { parseAlasan } from "@/lib/domain/adjustment";
 import { loadLookups } from "@/lib/domain/common";
-import { can } from "@/lib/rbac";
+import { can, hasRole } from "@/lib/rbac";
 import { fmtDate, todayWib, addDays } from "@/lib/time";
 import { Card, PageHeader, StatusBadge, Table, Td, chip, chipRow, rupiah } from "@/components/ui";
 
@@ -17,7 +17,8 @@ export const dynamic = "force-dynamic";
 export default async function FinanceTransportPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const u = await requireUser();
-  if (!can(u, "adjustment")) redirect("/");
+  // Daftar klaim semua orang hanya untuk pengelola; host/OP melihat klaimnya sendiri di menu Pengajuan.
+  if (!can(u, "adjustment") || !hasRole(u, "super_admin", "manager", "koordinator", "finance", "hr")) redirect("/");
   const status = ["diajukan", "disetujui", "ditolak"].includes(sp.status ?? "") ? sp.status! : "";
   const [adj, L] = await Promise.all([all("adjustments"), loadLookups()]);
   const dari = addDays(todayWib(), -120);

@@ -35,7 +35,12 @@ async function run(fd: FormData): Promise<SellerImportState> {
   const buf = Buffer.from(await file.arrayBuffer());
   // Spesifikasi U9: file yang isinya sama persis dilewati walaupun namanya berbeda (mis. "(1)" atau "_1").
   const hash = createHash("sha256").update(buf).digest("hex");
-  const dup = (await all("data_imports", { fresh: true })).find((i) => !i.deleted_at && i.hash_isi === hash);
+  // Hanya dianggap ganda bila file yang sama untuk brand + platform yang sama sudah benar-benar diterapkan
+  // (bukan salah pilih brand atau baris yang dulu ditolak karena minggu dikunci).
+  const dup = (await all("data_imports", { fresh: true })).find((i) => {
+    const ring = (i.catatan_error as { ringkasan?: Record<string, number> } | null)?.ringkasan ?? {};
+    return !i.deleted_at && i.hash_isi === hash && i.brand_id === brandId && i.platform_id === platformId && (i.baris_berhasil ?? 0) > 0 && !(ring.terkunci > 0) && !(ring.tidak_cocok > 0 && (i.baris_berhasil ?? 0) === 0);
+  });
   if (dup) return { ok: false, error: `File ini isinya sama persis dengan file yang sudah diimpor ${fmtDateTime(dup.created_at)}; dilewati. Unggah file yang lebih baru bila angkanya sudah berubah.` };
   const preview = await previewImport(buf, file.name, platformId, brandId);
   if (!preview.rows.length) return { ok: false, error: "File tidak berisi baris data di bawah header." };

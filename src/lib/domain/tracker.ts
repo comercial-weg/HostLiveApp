@@ -1,4 +1,5 @@
 import "server-only";
+import { assertNotLocked } from "./data-status";
 import { all, find, insert, insertMany, nowIso, Row, RuleError, serialize, update, updateWhere, where, Actor } from "../db";
 import { SessionUser, hasRole, isOpOnly } from "../rbac";
 import { getSettings } from "../settings";
@@ -316,6 +317,8 @@ export async function saveReport(u: SessionUser, actor: Actor, sessionId: string
 
   return serialize(`report:${sessionId}`, async () => {
     const existing = await reportForSession(sessionId, true);
+    await assertNotLocked(session);
+    if (existing?.sumber === "seller_center" && !verifier) throw new RuleError("Angka laporan ini sudah diambil dari file Seller Center (acuan final). Minta Koordinator bila perlu diubah.");
     if (existing?.status === "diverifikasi") throw new RuleError("Laporan sudah diverifikasi dan terkunci. Koreksi lewat Catatan Manual (M9).");
     if (existing?.status === "diajukan" && !verifier) throw new RuleError("Laporan sudah diajukan dan menunggu verifikasi. Minta Koordinator mengembalikan jika perlu diubah.");
 
@@ -438,6 +441,8 @@ export async function returnReport(u: SessionUser, actor: Actor, reportId: strin
   const r = await find("live_reports", reportId, { fresh: true });
   if (!r) throw new RuleError("Laporan tidak ditemukan.");
   if (r.status === "diverifikasi") throw new RuleError("Laporan sudah terkunci. Koreksi lewat Catatan Manual.");
+  const sesi = await find("live_sessions", r.session_id);
+  if (sesi) await assertNotLocked(sesi);
   const a = anomaliOf(r);
   const updated = await update(
     "live_reports",

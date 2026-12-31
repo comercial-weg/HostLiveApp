@@ -275,7 +275,16 @@ export async function computeRoas(u: SessionUser, f: RoasFilter, me?: Pick<Row<"
     const s = asg ? ctx.session.get(asg.session_id) : undefined;
     const tgl = parseAlasan(adj.alasan).data.tanggal || s?.tanggal || "";
     if (!tgl || tgl < f.from || tgl > f.to) continue;
-    if (s ? !sessionOk(s) : f.platform || f.studio || f.reguler) continue;
+    if (s) {
+      if (!sessionOk(s)) continue;
+    } else if (f.brand || f.platform || f.studio || f.reguler) {
+      // Tanpa sesi terkait: ikut bila orang itu punya sesi yang lolos filter pada tanggal tersebut.
+      const sesiHari = ctx.assignments
+        .filter((a) => a.user_id === adj.user_id && isActiveAssignment(a))
+        .map((a) => ctx.session.get(a.session_id))
+        .filter((x): x is Row<"live_sessions"> => !!x && x.tanggal === tgl && x.status !== "batal");
+      if (!sesiHari.some(sessionOk)) continue;
+    }
     transport += adj.nilai_rupiah ?? 0;
     nTransport++;
     addBiaya(adj.user_id, "transport", adj.nilai_rupiah ?? 0);
@@ -287,7 +296,18 @@ export async function computeRoas(u: SessionUser, f: RoasFilter, me?: Pick<Row<"
     const mulai = c.mulai;
     const selesai = c.selesai || c.mulai;
     const hari = overlap(f.from, f.to, mulai, selesai);
-    return hari ? (c.nominal ?? 0) * (hari / daysBetween(mulai, selesai)) : 0;
+    return hari ? (c.nominal ?? 0) * (hari / daysBetween(mulai, selesai)) * porsiGlobal(c) : 0;
+  };
+  // Biaya untuk "semua brand/platform" dibagi sesuai porsi jam terjadwal sesi yang lolos filter,
+  // supaya satu biaya global tidak terhitung penuh di setiap brand.
+  const porsiGlobal = (c: Row<"roas_costs">) => {
+    const perlu = (!c.brand_id && (f.brand || f.reguler)) || (!c.platform_id && (f.platform || f.reguler)) || (!c.studio_id && f.studio);
+    if (!perlu) return 1;
+    const from = c.mulai > f.from ? c.mulai : f.from;
+    const to = (c.selesai || c.mulai) < f.to ? c.selesai || c.mulai : f.to;
+    const di = ctx.sessions.filter((x) => x.status !== "batal" && x.tanggal >= from && x.tanggal <= to && (!c.brand_id || x.brand_id === c.brand_id) && (!c.platform_id || x.platform_id === c.platform_id) && (!c.studio_id || x.studio_id === c.studio_id));
+    const tot = di.reduce((t, x) => t + jamTerjadwal(x), 0);
+    return tot ? di.filter(sessionOk).reduce((t, x) => t + jamTerjadwal(x), 0) / tot : 0;
   };
   const cocokBP = (c: Row<"roas_costs">) => (!c.brand_id || !f.brand || c.brand_id === f.brand) && (!c.platform_id || !f.platform || c.platform_id === f.platform) && (!c.brand_id || u.brandIds === "all" || canSeeBrand(u, c.brand_id));
 
@@ -336,6 +356,13 @@ export async function computeRoas(u: SessionUser, f: RoasFilter, me?: Pick<Row<"
     items.push({ kode: `x_${t.kode}`, label: t.label, awal: t.awal, nilai: ada ? rows.reduce((s, c) => s + prorata(c), 0) : null, rincian: "Diisi manual (prorata hari)" });
   }
 
+  // Bagian 6: total gaji yang hanya berisi satu orang sama dengan gaji orang itu → disembunyikan dari yang tidak berhak.
+  if (!canSeeGaji(u, ctx.settings, me) && gajiOrang.size === 1) {
+    const it = items.find((x) => x.kode === "gaji")!;
+    it.nilai = null;
+    it.rincian = "Disembunyikan: hanya satu karyawan di cakupan ini, nominalnya sama dengan gaji orang itu";
+    catatan.push("Gaji tidak ditampilkan karena cakupan filter hanya berisi satu karyawan. Perluas filter untuk melihat total gaji.");
+  }
   const res: RoasResult = { filter: f, gmv, sesi: sessions.length, sesiTerverifikasi: verified, diskon, items, catatan };
   // Bagian 6: nominal gaji per orang dan ROAS per host (gaji bisa dihitung balik) hanya untuk yang berhak.
   if (canSeeGaji(u, ctx.settings, me)) {

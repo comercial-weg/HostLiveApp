@@ -177,8 +177,13 @@ export function parseStart(dateV: unknown, timeV?: unknown): string | null {
     const t = dateV.trim();
     let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T,]+(\d{1,2})[:.](\d{2}))?/.exec(t);
     if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; H = +(m[4] ?? 0); M = +(m[5] ?? 0); }
-    else if ((m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T,]+(\d{1,2})[:.](\d{2}))?/.exec(t))) { d = +m[1]; mo = +m[2]; y = +m[3]; H = +(m[4] ?? 0); M = +(m[5] ?? 0); }
-    else return null;
+    else if ((m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T,]+(\d{1,2})[:.](\d{2}))?/.exec(t))) {
+      d = +m[1]; mo = +m[2]; y = +m[3]; H = +(m[4] ?? 0); M = +(m[5] ?? 0);
+      // Format Indonesia D/M/Y; bila "bulan" > 12 berarti format AS M/D/Y.
+      if (mo > 12 && d <= 12) [d, mo] = [mo, d];
+    } else return null;
+    const ap = /\b([AP])\.?M\.?\b/i.exec(t);
+    if (ap && H <= 12) H = ap[1].toUpperCase() === "P" ? (H % 12) + 12 : H % 12;
   } else return null;
   if (timeV !== undefined && timeV !== null && timeV !== "") {
     if (typeof timeV === "number") {
@@ -188,10 +193,13 @@ export function parseStart(dateV: unknown, timeV?: unknown): string | null {
     } else {
       const tm = /(\d{1,2})[:.](\d{2})/.exec(String(timeV));
       if (tm) { H = +tm[1]; M = +tm[2]; }
+      const ap = /\b([AP])\.?M\.?\b/i.exec(String(timeV));
+      if (tm && ap && H <= 12) H = ap[1].toUpperCase() === "P" ? (H % 12) + 12 : H % 12;
     }
   }
-  if (!y || !mo || !d) return null;
-  return new Date(`${y}-${pad(mo)}-${pad(d)}T${pad(H)}:${pad(M)}:00+07:00`).toISOString();
+  if (!y || !mo || !d || mo > 12 || H > 23 || M > 59 || new Date(Date.UTC(y, mo - 1, d)).getUTCDate() !== d) return null;
+  const dt = new Date(`${y}-${pad(mo)}-${pad(d)}T${pad(H)}:${pad(M)}:00+07:00`);
+  return Number.isNaN(dt.getTime()) ? null : dt.toISOString();
 }
 
 // ── Pembacaan file dan pencocokan ─────────────────────────────────────────
@@ -235,7 +243,7 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
   const kind = platformKind(L, platformId);
   const mapping = await mappingFor(kind);
   const settings = await getSettings();
-  const tol = Number(settings.impor_toleransi_menit) || 60;
+  const tol = Number(settings.impor_toleransi_menit) || 30;
   const aoa = readSheet(buf, fileName);
   const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
   const fieldOf = (h: string) => Object.entries(mapping).find(([, aliases]) => aliases.includes(h))?.[0] ?? null;
@@ -254,15 +262,38 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
   const cStart = col("waktu_mulai"), cDate = col("tanggal"), cTime = col("jam_mulai"), cDur = col("durasi");
 
   const [sessions, reports, locked] = await Promise.all([all("live_sessions", { fresh: true }), all("live_reports", { fresh: true }), loadLocks()]);
-  const cands = sessions.filter((s) => s.brand_id === brandId && s.platform_id === platformId && s.status !== "batal");
+  const cands = sessions.filter((s) => s.brand_id === brandId && s.platform_id === platformId && s.status !== "batal" && s.status !== "kosong");
   const repBySession = new Map(reports.map((r) => [r.session_id, r]));
   const used = new Map<string, number>();
   const rows: ImportRow[] = [];
 
-  aoa.slice(hi + 1).forEach((r, i) => {
+  const startOf = (r: unknown[]) => (cStart >= 0 ? parseStart(r[cStart], cTime >= 0 ? r[cTime] : undefined) : cDate >= 0 ? parseStart(r[cDate], cTime >= 0 ? r[cTime] : undefined) : null);
+  // Pencocokan global: pasangan baris–sesi dengan selisih waktu terkecil dipasangkan lebih dulu, supaya
+  // baris yang mulai terlambat tidak "merebut" sesi berikutnya (mis. 10.40 → 11.00) dan membuat baris lain ganda.
+  const dataRows = aoa.slice(hi + 1);
+  const pairs: { i: number; s: (typeof cands)[number]; d: number }[] = [];
+  dataRows.forEach((r, i) => {
+    const m = startOf(r);
+    if (!m) return;
+    const t = new Date(m).getTime();
+    for (const s of cands) {
+      const d = Math.abs(new Date(s.mulai_at).getTime() - t) / 60_000;
+      if (d <= tol) pairs.push({ i, s, d });
+    }
+  });
+  pairs.sort((a, b) => a.d - b.d || a.i - b.i);
+  const pilih = new Map<number, (typeof cands)[number]>();
+  const dipakai = new Set<string>();
+  for (const p of pairs) {
+    if (pilih.has(p.i) || dipakai.has(p.s.id)) continue;
+    pilih.set(p.i, p.s);
+    dipakai.add(p.s.id);
+  }
+
+  dataRows.forEach((r, i) => {
     if (!r.some((v) => v !== "" && v !== null)) return;
     const baris = hi + i + 2;
-    const mulai = cStart >= 0 ? parseStart(r[cStart], cTime >= 0 ? r[cTime] : undefined) : cDate >= 0 ? parseStart(r[cDate], cTime >= 0 ? r[cTime] : undefined) : null;
+    const mulai = startOf(r);
     const values: Record<string, number> = {};
     header.forEach((h, ci) => {
       const f = fieldOf(h);
@@ -276,18 +307,20 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
       return;
     }
     const t = new Date(mulai).getTime();
-    const best = cands
+    const terdekat = cands
       .map((s) => ({ s, d: Math.abs(new Date(s.mulai_at).getTime() - t) / 60_000 }))
       .filter((x) => x.d <= tol)
       .sort((a, b) => a.d - b.d)[0];
+    const dapat = pilih.get(i);
+    const best = dapat ? { s: dapat } : terdekat;
     if (!best) {
       rows.push({ baris, status: "tidak_cocok", mulai, values, durasi_menit: durasi, diff: [], pesan: `Tidak ada sesi ${L.brandName(brandId)} ${L.platformName(platformId)} dalam ±${tol} menit dari ${fmtTime(mulai)} ${wibParts(mulai).date}.` });
       return;
     }
     const s = best.s;
     const sesi = sessionLabel(s, L);
-    if (used.has(s.id)) {
-      rows.push({ baris, status: "ganda", mulai, session_id: s.id, sesi, values, durasi_menit: durasi, diff: [], pesan: `Sesi yang sama sudah dipakai baris ${used.get(s.id)}.` });
+    if (!dapat || used.has(s.id)) {
+      rows.push({ baris, status: "ganda", mulai, session_id: s.id, sesi, values, durasi_menit: durasi, diff: [], pesan: `Sesi yang sama sudah dipakai baris ${used.get(s.id) ?? "lain di file ini"}.` });
       return;
     }
     used.set(s.id, baris);
@@ -338,10 +371,15 @@ export async function applyImport(preview: ImportPreview, fileUrl: string, fileN
       // O2/O5: angka final dari file. Selisih di atas toleransi 1% (angka TikTok dibulatkan) dicek koordinator.
       // Isian yang sebelumnya kosong hanya dilengkapi, bukan selisih.
       const beda = r.diff.filter((d) => d.lama !== null && Math.abs(d.baru - d.lama) > Math.max(1, Math.abs(d.baru) * TOLERANSI_KROSCEK));
-      const besar = beda.length > 0;
+      // Unggah ulang file yang lebih baru (angka sebelumnya juga dari file) bukan selisih OCR/host:
+      // angka diperbarui; selisih lama yang belum dicek tetap menunggu dengan angka host/OCR aslinya.
+      const lamaRep = reports.get(r.report_id);
+      const dariFile = lamaRep?.sumber === "seller_center";
+      const tetapSelisih = dariFile && lamaRep?.status_data === "selisih";
+      const besar = (!dariFile && beda.length > 0) || tetapSelisih;
       if (besar) selisihBesar++;
-      const sebelum = Object.fromEntries(beda.map((d) => [d.field, d.lama]));
-      await update("live_reports", r.report_id, { ...patch, sumber: "seller_center", status_data: besar ? "selisih" : "terverifikasi", angka_sebelum_file: besar ? sebelum : null }, actor, `impor seller center (${fileName}): ${ket}`.slice(0, 480));
+      const sebelum = tetapSelisih ? lamaRep?.angka_sebelum_file ?? null : besar ? Object.fromEntries(beda.map((d) => [d.field, d.lama])) : null;
+      await update("live_reports", r.report_id, { ...patch, sumber: "seller_center", status_data: besar ? "selisih" : "terverifikasi", angka_sebelum_file: sebelum }, actor, `impor seller center (${fileName}): ${ket}`.slice(0, 480));
       diperbarui++;
     } else if (r.status === "baru") {
       const data: Partial<Row<"live_reports">> = {

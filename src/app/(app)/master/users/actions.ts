@@ -53,6 +53,8 @@ export const saveUserAction = safe(async (_p: ActionResult | null, fd: FormData)
 export const saveContractAction = safe(async (_p: ActionResult | null, fd: FormData) => {
   const u = await requireUser();
   const userId = str(fd, "user_id");
+  // Cek hak akses dulu supaya file tidak tersimpan untuk pengguna yang tidak berhak.
+  if (!can(u, "master", "K") && !hasRole(u, "hr")) throw new RuleError("Hanya Super Admin atau HR yang bisa mengelola kontrak.");
   // Spesifikasi HR2: file kontrak (PDF/foto) disimpan bersama kontraknya.
   const file = fd.get("file_kontrak");
   let file_pdf: string | undefined;

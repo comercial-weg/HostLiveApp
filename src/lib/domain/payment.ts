@@ -316,6 +316,8 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
     if (stale.length) await updateWhere("payment_items", stale.map((i) => i.id), () => ({ batal: true }), actor, "batal (hitung ulang)");
     const staleIds = new Set(stale.map((i) => i.id));
     const live = items0.filter((i) => !i.batal && !staleIds.has(i.id)) as Item[];
+    // Konfirmasi/keberatan host pada item lama tetap berlaku untuk item yang dihitung ulang.
+    const konfirmasiLama = new Map(stale.filter((i) => i.assignment_id && i.status_konfirmasi_host && i.status_konfirmasi_host !== "menunggu").map((i) => [`${i.assignment_id}|${i.jenis_jam}`, i.status_konfirmasi_host]));
 
     // 2. Kunci anti bayar dobel (aturan 1) dari item yang masih berlaku di semua periode.
     const taken = new Set<string>();
@@ -337,6 +339,12 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
       const asal = samaJenis.find((x) => date >= x.tgl_mulai && date <= x.tgl_selesai);
       if (!asal || RECOMPUTE_OK.has(asal.status)) return false;
       const tujuan = samaJenis.filter((x) => x.tgl_mulai > date && RECOMPUTE_OK.has(x.status)).sort((a, b) => a.tgl_mulai.localeCompare(b.tgl_mulai))[0];
+      return tujuan?.id === p.id;
+    };
+    /** Catatan yang dipilihkan ke periode yang sudah terkunci → periode terbuka berikutnya (jenis sama). */
+    const carriedFrom = (pinP: Row<"payment_periods">) => {
+      if (RECOMPUTE_OK.has(pinP.status) || pinP.jenis !== p.jenis) return false;
+      const tujuan = samaJenis.filter((x) => x.tgl_mulai > pinP.tgl_mulai && RECOMPUTE_OK.has(x.status)).sort((a, b) => a.tgl_mulai.localeCompare(b.tgl_mulai))[0];
       return tujuan?.id === p.id;
     };
     const newItems: (NewRow<"payment_items"> & { brand_id?: string; tanggal?: string })[] = [];
@@ -363,8 +371,8 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
         const j = jam(ln.menit);
         newItems.push({
           period_id: p.id, user_id: a.user_id, assignment_id: a.id, rate_id: ln.rate.id, jenis_jam: ln.jenis_jam,
-          jam_atau_hari: j, tarif: ln.rate.nilai ?? 0, nominal: Math.round(j * (ln.rate.nilai ?? 0)),
-          keterangan: ln === lines[0] ? catatanSingkat(a, ctx) : "", status_konfirmasi_host: freelanceConfirm, batal: false, request_id: "", adjustment_id: "",
+          jam_atau_hari: j, tarif: ln.rate.nilai ?? 0, nominal: Math.round((ln.menit / 60) * (ln.rate.nilai ?? 0)),
+          keterangan: ln === lines[0] ? catatanSingkat(a, ctx) : "", status_konfirmasi_host: (freelanceConfirm && konfirmasiLama.get(`${a.id}|${ln.jenis_jam}`)) || freelanceConfirm, batal: false, request_id: "", adjustment_id: "",
           brand_id, tanggal: date,
         });
       }
@@ -418,7 +426,11 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
       if (taken.has(`adj|${adj.id}`)) continue;
       if (workerKind(adj.user_id, ctx.L).status_kerja !== scope) continue;
       const date = await adjustmentDate(adj);
-      if (adj.period_id ? adj.period_id !== p.id : !(date >= p.tgl_mulai && date <= p.tgl_selesai) && !carriedHere(date)) continue;
+      // Periode pilihan hanya mengikat selama periode itu masih bisa dihitung; bila sudah diajukan/dibayar,
+      // catatan ikut aturan tanggal + pindah ke periode terbuka berikutnya (FN6) supaya tidak hilang.
+      const pinP = adj.period_id ? periods.find((x) => x.id === adj.period_id) : undefined;
+      const pin = pinP && RECOMPUTE_OK.has(pinP.status) ? pinP.id : "";
+      if (pin ? pin !== p.id : !(date >= p.tgl_mulai && date <= p.tgl_selesai) && !carriedHere(date) && !(pinP && pinP.id !== p.id && carriedFrom(pinP))) continue;
       const brand = await adjustmentBrand(adj, ctx.L);
       const asg = adj.assignment_id ? ctx.assignment.get(adj.assignment_id) : undefined;
       const kind = workerKind(adj.user_id, ctx.L, asg?.peran);
@@ -430,7 +442,8 @@ export async function computePeriod(u: SessionUser, periodId: string, actor: Act
       if (adj.jenis === "transport_payday") {
         // Satu transport per orang per hari: transport otomatis kampanye didahulukan.
         const key = `transport|${adj.user_id}|${date}`;
-        if (taken.has(key)) {
+        // Pembatalan (membatalkan_id) selalu dihitung: ia justru mengurangi transport yang sudah dibayar.
+        if (!adj.membatalkan_id && taken.has(key)) {
           skipped.push(`${adj.nomor}: transport ${fmtDate(date)} sudah dihitung`);
           taken.add(`adj|${adj.id}`);
           continue;
@@ -549,11 +562,11 @@ export async function submitPeriod(u: SessionUser, periodId: string, actor: Acto
       (i) => i.period_id === p.id && !i.batal && (!i.request_id || !LOCKED_REQ.has(reqById.get(i.request_id)?.status ?? "")),
     );
     if (!items.length) throw new RuleError("Tidak ada item untuk diajukan");
-    const pendingObjection = items.filter((i) => i.status_konfirmasi_host === "keberatan");
-    if (pendingObjection.length) {
-      const open = ctx.adjustments.filter((a) => a.jenis === "keberatan" && a.status === "diajukan" && pendingObjection.some((i) => i.user_id === a.user_id));
-      if (open.length) throw new RuleError(`Masih ada ${open.length} keberatan host yang belum diputuskan (${open.map((a) => a.nomor).join(", ")})`);
-    }
+    // Keberatan host yang masih terbuka untuk orang di periode ini menahan pengajuan (tidak bergantung pada
+    // tanda di item, yang bisa hilang saat dihitung ulang).
+    const orang = new Set(items.map((i) => i.user_id));
+    const open = ctx.adjustments.filter((a) => a.jenis === "keberatan" && a.status === "diajukan" && orang.has(a.user_id));
+    if (open.length) throw new RuleError(`Masih ada ${open.length} keberatan host yang belum diputuskan (${open.map((a) => a.nomor).join(", ")})`);
     const groups = new Map<string, Item[]>();
     for (const i of items) {
       const k = `${itemMeta(i, ctx, p).brand_id}|${requestJenisOf(i, ctx)}`;
@@ -562,13 +575,20 @@ export async function submitPeriod(u: SessionUser, periodId: string, actor: Acto
     const latest = latestRequests(requests, p.id);
     const existingNomor = requests.map((r) => r.nomor_dokumen);
     const created: Row<"payment_requests">[] = [];
+    // Validasi semua kelompok dulu supaya pengajuan tidak berhenti di tengah (sebagian sudah diajukan).
+    const rencana: { brandId: string; jenis: string; list: Item[]; chain: Awaited<ReturnType<typeof signatoryChain>>; approvers: Awaited<ReturnType<typeof signatoryChain>>; prev?: Row<"payment_requests"> }[] = [];
     for (const [k, list] of groups) {
       const [brandId, jenis] = k.split("|");
       const chain = await signatoryChain("form_pembayaran", brandId);
       const approvers = chain.filter((s) => s.peran_ttd !== "diajukan");
       if (!approvers.length) throw new RuleError(`Penandatangan Form Pembayaran untuk ${ctx.L.brandName(brandId)} belum diatur di Data Master`);
-      const prev = latest.find((r) => r.brand_id === brandId && r.jenis === jenis);
-      if (prev && LOCKED_REQ.has(prev.status)) throw new RuleError(`Pengajuan ${prev.nomor_dokumen} masih berjalan`);
+      const last = latest.find((r) => r.brand_id === brandId && r.jenis === jenis);
+      if (last && (last.status === "diajukan" || last.status === "disetujui_sebagian")) throw new RuleError(`Pengajuan ${last.nomor_dokumen} masih menunggu persetujuan`);
+      // Pengajuan sebelumnya sudah disetujui/dibayar → item baru diajukan sebagai pengajuan susulan (nomor baru).
+      const prev = last && !LOCKED_REQ.has(last.status) ? last : undefined;
+      rencana.push({ brandId, jenis, list, chain, approvers, prev });
+    }
+    for (const { brandId, jenis, list, chain, approvers, prev } of rencana) {
       const nomor = prev?.nomor_dokumen ?? formatNomor(settings.format_nomor_pembayaran, existingNomor, { brand: ctx.L.brandName(brandId), date: todayWib() });
       existingNomor.push(nomor);
       const total = list.reduce((a, i) => a + (i.nominal ?? 0), 0);
@@ -638,7 +658,7 @@ export async function returnRequest(u: SessionUser, requestId: string, catatan: 
   if (!canFinance(u)) throw new RuleError("Hanya Finance yang bisa mengembalikan pengajuan");
   if (!catatan.trim()) throw new RuleError("Isi catatan perbaikan untuk koordinator");
   return serialize("payment", async () => {
-    const req = await findOrThrow("payment_requests", requestId);
+    const req = await findOrThrow("payment_requests", requestId, { fresh: true });
     if (!["diajukan", "disetujui_sebagian", "disetujui"].includes(req.status)) throw new RuleError(`Pengajuan berstatus ${req.status.replace(/_/g, " ")}; tidak bisa dikembalikan`);
     const p = await findOrThrow("payment_periods", req.period_id);
     await update("payment_requests", req.id, { status: "ditolak", catatan_tolak: `Dikembalikan Finance: ${catatan.trim()}` }, actor, "kembalikan");
@@ -649,7 +669,7 @@ export async function returnRequest(u: SessionUser, requestId: string, catatan: 
 
 export async function decideRequest(u: SessionUser, requestId: string, keputusan: "setuju" | "tolak", catatan: string, actor: Actor) {
   return serialize("payment", async () => {
-    const req = await findOrThrow("payment_requests", requestId);
+    const req = await findOrThrow("payment_requests", requestId, { fresh: true });
     if (!["diajukan", "disetujui_sebagian"].includes(req.status)) throw new RuleError(`Pengajuan berstatus ${req.status}`);
     const aps = (await all("payment_approvals", { fresh: true })).filter((a) => a.request_id === requestId).sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
     const ap = nextPending(aps);
@@ -742,7 +762,7 @@ export async function approveWetSignature(
 ) {
   if (!canUploadWetSignature(u)) throw new RuleError("Hanya Koordinator, Finance, atau Super Admin yang mengunggah form bertanda tangan basah");
   return serialize("payment", async () => {
-    const req = await findOrThrow("payment_requests", requestId);
+    const req = await findOrThrow("payment_requests", requestId, { fresh: true });
     if (!["diajukan", "disetujui_sebagian"].includes(req.status)) throw new RuleError(`Pengajuan berstatus ${req.status.replace(/_/g, " ")}; tidak ada persetujuan yang menunggu`);
     const latest = latestRequests(await all("payment_requests", { fresh: true }), req.period_id);
     if (!latest.some((r) => r.id === req.id)) throw new RuleError("Pengajuan ini sudah digantikan revisi yang lebih baru");
@@ -794,7 +814,7 @@ export async function approveWetSignature(
 export async function markPaid(u: SessionUser, requestId: string, input: { file_url: string; tanggal_bayar: string }, actor: Actor) {
   if (!canFinance(u)) throw new RuleError("Hanya Finance yang mencatat pembayaran");
   return serialize("payment", async () => {
-    const req = await findOrThrow("payment_requests", requestId);
+    const req = await findOrThrow("payment_requests", requestId, { fresh: true });
     if (req.status !== "disetujui") throw new RuleError("Pengajuan belum disetujui lengkap");
     if (!input.file_url) throw new RuleError("Unggah bukti transfer");
     if (!input.tanggal_bayar) throw new RuleError("Isi tanggal bayar");
