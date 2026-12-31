@@ -40,7 +40,7 @@ export const DEFAULT_SETTINGS = {
   // Spesifikasi 30 Des 2026 (B1–B6, M2): lembur karyawan diajukan di Talenta; Host Live hanya mengestimasi dan mengingatkan.
   batas_lembur_brand: { nilai: '{"Heylocal":35,"Heymale":35,"Boonaboo":30}', ket: "Lembur karyawan: batas jam per minggu (Senin–Minggu) per nama brand. Host multi-brand memakai batas brand utamanya (jam terbanyak minggu itu)" },
   batas_lembur_default: { nilai: "35", ket: "Lembur karyawan: batas jam per minggu untuk brand yang tidak disebut di atas" },
-  libur_nasional: { nilai: '["2026-12-25","2027-01-01"]', ket: 'Daftar tanggal libur nasional, mis. ["2027-01-01","2027-03-20"]. Semua jam host karyawan di tanggal ini dihitung lembur dan tidak masuk batas mingguan' },
+  libur_nasional: { nilai: '["2026-12-25","2027-01-01","2027-01-05","2027-02-06","2027-03-08","2027-03-10","2027-03-11","2027-03-26","2027-03-28","2027-05-01","2027-05-06","2027-05-17","2027-05-20","2027-06-01","2027-06-06","2027-08-15","2027-08-17","2027-12-25","2027-12-26"]', ket: 'Daftar tanggal libur nasional (2027: 18 tanggal dari koordinator; cuti bersama tidak termasuk), mis. ["2027-01-01","2027-03-20"]. Semua jam host karyawan di tanggal ini dihitung lembur dan tidak masuk batas mingguan' },
   tarif_lembur_estimasi: { nilai: "30000", ket: "Lembur karyawan: tarif per jam untuk estimasi biaya (ROAS). Bayarnya tetap lewat Talenta" },
   transport_payday_rupiah: { nilai: "50000", ket: "Uang transport host karyawan per pengajuan Payday/Twindate" },
   makan_payday_rupiah: { nilai: "25000", ket: "Uang makan host karyawan per pengajuan Payday/Twindate" },

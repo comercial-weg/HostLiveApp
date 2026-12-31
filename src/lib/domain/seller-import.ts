@@ -6,7 +6,7 @@ import { getSettings } from "../settings";
 import { fmtTime, wibParts } from "../time";
 import { Lookups, loadLookups, sessionLabel } from "./common";
 import { REPORT_FIELDS } from "./tracker";
-import { KOLOM_SESI, type JenisFile } from "./marketplace-files";
+import { KOLOM_SESI, barisContoh, type JenisFile, type JenisSesi } from "./marketplace-files";
 
 /**
  * Impor export Seller Center (Dokumen Revisi poin 11.2 jalur 2 dan 11.4).
@@ -255,12 +255,14 @@ export async function akunBrandMap() {
     if (b.deleted_at) continue;
     for (const a of String(b.akun_marketplace ?? "").split(/[,;\n]/)) if (a.trim()) m.set(loose(a), b.id);
   }
+  // Template Manual memakai nama brand.
+  for (const b of await all("brands")) if (!b.deleted_at && !m.has(loose(b.nama))) m.set(loose(b.nama), b.id);
   return m;
 }
 
 export type PreviewOpts = {
   /** Jenis file sesi yang sudah dikenali (Spesifikasi bagian 5); pemetaan kolom memakai nama kolom asli. */
-  jenis?: "shopee_live_list" | "tiktok_live_analysis";
+  jenis?: JenisSesi;
   barisJudul?: number;
   aoa?: unknown[][];
 };
@@ -308,7 +310,7 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
   const kolom = header.map((h) => ({ header: h, field: h ? fieldOf(h) : null })).filter((k) => k.header);
   const col = (field: string) => header.findIndex((h) => fieldOf(h) === field);
   const cStart = col("waktu_mulai"), cDate = col("tanggal"), cTime = col("jam_mulai"), cDur = col("durasi");
-  const cKros = col("gmv_kroscek"), cAkun = col("akun");
+  const cKros = col("gmv_kroscek"), cAkun = col("akun"), cDurDet = col("durasi_detik");
 
   const [sessions, reports, locked, akunMap] = await Promise.all([all("live_sessions", { fresh: true }), all("live_reports", { fresh: true }), loadLocks(), akunBrandMap()]);
   const cands = sessions.filter((s) => s.platform_id === platformId && s.status !== "batal" && s.status !== "kosong");
@@ -326,6 +328,7 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
   const dataRows = aoa.slice(hi + 1);
   const pairs: { i: number; s: (typeof cands)[number]; d: number }[] = [];
   dataRows.forEach((r, i) => {
+    if (barisContoh(r)) return;
     const m = startOf(r);
     if (!m) return;
     const t = new Date(m).getTime();
@@ -346,7 +349,7 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
   }
 
   dataRows.forEach((r, i) => {
-    if (!r.some((v) => v !== "" && v !== null)) return;
+    if (!r.some((v) => v !== "" && v !== null) || barisContoh(r)) return;
     const baris = hi + i + 2;
     const mulai = startOf(r);
     const values: Record<string, number> = {};
@@ -356,7 +359,8 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
       const n = f === "avg_watch_detik" ? parseSeconds(r[ci]) : parseNumber(r[ci]);
       if (n !== null) values[f] = n;
     });
-    const durasi = cDur >= 0 ? parseMinutes(r[cDur]) : null;
+    const detik = cDurDet >= 0 ? parseNumber(r[cDurDet]) : null;
+    const durasi = cDur >= 0 ? parseMinutes(r[cDur]) : detik !== null ? detik / 60 : null;
     const gmv_kroscek = cKros >= 0 ? parseNumber(r[cKros]) : undefined;
     const rb = brandOfRow(r);
     if (!mulai && !Object.keys(values).length) return; // baris kosong/judul tambahan

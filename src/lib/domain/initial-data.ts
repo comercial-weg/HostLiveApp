@@ -1,6 +1,7 @@
 import "server-only";
 import { Actor, all, insert, insertMany, Row, update } from "../db";
 import { RoleCode } from "../rbac";
+import { DEFAULT_SETTINGS, getSettings, setSetting } from "../settings";
 
 /**
  * Data awal sesuai dokumen PRD "Sistem Host Live Terintegrasi" (bagian peran &
@@ -198,6 +199,17 @@ export async function loadInitialData(actor: Actor): Promise<InitialDataResult> 
   // Data awal versi lama membalik urutan tier (Tier 1 Rp75.000, Tier 3 Rp50.000). Selama belum ada
   // host yang diberi tier, perbaiki di tempat; kalau sudah ada, biarkan dan beri catatan.
   const tierLama = rates0.filter((x) => x.peran === "host" && x.status_kerja === "freelance" && x.jenis_jam === "reguler" && !x.brand_id && x.berlaku_mulai === "2026-01-01" && ((x.tier === "1" && x.nilai === 75000) || (x.tier === "3" && x.nilai === 50000)));
+  // Jawaban rekap 31 Des no. 7: 18 libur nasional 2027 ditambahkan ke daftar yang sudah tersimpan.
+  {
+    const simpan = (await getSettings()).libur_nasional || "[]";
+    let kini: string[] = [];
+    try { kini = JSON.parse(simpan) as string[]; } catch { kini = []; }
+    const baru = (JSON.parse(DEFAULT_SETTINGS.libur_nasional.nilai) as string[]).filter((t) => !kini.includes(t));
+    if (baru.length) {
+      await setSetting("libur_nasional", JSON.stringify([...kini, ...baru].sort()), actor);
+      add("libur nasional", baru.length);
+    }
+  }
   if (tierLama.length) {
     const dipakai = (await all("worker_tiers", { fresh: true })).some((t) => t.tier === "1" || t.tier === "3");
     if (dipakai) catatan.push("Tarif Tier 1/Tier 3 masih urutan lama (Tier 1 Rp75.000, Tier 3 Rp50.000) dan sudah dipakai host; ubah di Data Master → Rate card bila perlu.");
