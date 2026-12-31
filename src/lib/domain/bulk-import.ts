@@ -4,7 +4,7 @@ import { Actor, all, insert } from "../db";
 import { saveFile } from "../storage";
 import { addDays, mondayOf, wibParts } from "../time";
 import { loadLookups } from "./common";
-import { FILE_INFO, JENIS_FILE_URUT, detectFile, periodeDariIsi, readAoa, type JenisFile } from "./marketplace-files";
+import { FILE_INFO, JENIS_FILE_URUT, detectFile, periodeDariIsi, readAoa, type JenisFile, type JenisSesi } from "./marketplace-files";
 import { applyImport, platformKind, previewImport, type ImportPreview } from "./seller-import";
 
 /**
@@ -39,7 +39,7 @@ function ringkas(p: ImportPreview) {
 
 export async function processBulk(input: BulkInput): Promise<{ files: HasilFile[]; brandId: string }> {
   const L = await loadLookups();
-  const platformFor = (kind: "shopee" | "tiktok") => L.platforms.find((p) => p.aktif !== false && platformKind(L, p.id) === kind)?.id ?? "";
+  const platformFor = (kind: "shopee" | "tiktok" | "campuran") => L.platforms.find((p) => p.aktif !== false && platformKind(L, p.id) === kind)?.id ?? "";
   const imports = await all("data_imports", { fresh: true });
   const hasil: HasilFile[] = input.files.map((f) => ({ nama: f.name, status: "diterima" }));
   const dibaca: { i: number; buf: Buffer; hash: string; aoa: unknown[][]; jenis: JenisFile; barisJudul: number }[] = [];
@@ -81,20 +81,46 @@ export async function processBulk(input: BulkInput): Promise<{ files: HasilFile[
   for (const f of dibaca) {
     const h = hasil[f.i];
     const info = FILE_INFO[f.jenis];
-    const platformId = platformFor(info.platform);
-    if (!platformId) {
-      Object.assign(h, { status: "ditolak", pesan: `Platform ${info.platform === "shopee" ? "Shopee" : "TikTok"} belum ada di Data Master.` });
-      continue;
-    }
-    if (info.sesi) {
-      const p = await previewImport(f.buf, input.files[f.i].name, platformId, input.brandId, { jenis: f.jenis as "shopee_live_list" | "tiktok_live_analysis", barisJudul: f.barisJudul, aoa: f.aoa });
-      // Baris brand di luar lingkup pengguna tidak diterapkan.
-      if (input.bolehBrand) {
-        for (const row of p.rows) if (row.brand_id && !input.bolehBrand(row.brand_id) && !["tidak_cocok", "tidak_terbaca"].includes(row.status)) {
-          p.ringkasan[row.status]--; p.ringkasan.tidak_cocok++;
-          Object.assign(row, { status: "tidak_cocok", pesan: "Brand di luar lingkup Anda." });
-        }
+    // Template Manual memuat dua platform: baris dipisah per kolom Platform.
+    const parts: { platformId: string; aoa: unknown[][] }[] = [];
+    if (info.platform === "campuran") {
+      const head = f.aoa[f.barisJudul] ?? [];
+      const cPlat = head.findIndex((c) => String(c).trim().toLowerCase() === "platform");
+      for (const kind of ["shopee", "tiktok"] as const) {
+        const rows = f.aoa.slice(f.barisJudul + 1).filter((r) => new RegExp(kind, "i").test(String(r[cPlat] ?? "")));
+        if (rows.length && platformFor(kind)) parts.push({ platformId: platformFor(kind), aoa: [head, ...rows] });
       }
+      if (!parts.length) {
+        Object.assign(h, { status: "ditolak", pesan: "Template Manual belum berisi baris (selain baris contoh) dengan Platform Shopee atau TikTok." });
+        continue;
+      }
+    } else {
+      const platformId = platformFor(info.platform);
+      if (!platformId) {
+        Object.assign(h, { status: "ditolak", pesan: `Platform ${info.platform === "shopee" ? "Shopee" : "TikTok"} belum ada di Data Master.` });
+        continue;
+      }
+      parts.push({ platformId, aoa: f.aoa });
+    }
+    const platformId = parts[0].platformId;
+    if (info.sesi) {
+      const previews: ImportPreview[] = [];
+      for (const part of parts) {
+        const pp = await previewImport(f.buf, input.files[f.i].name, part.platformId, input.brandId, { jenis: f.jenis as JenisSesi, barisJudul: part.aoa === f.aoa ? f.barisJudul : 0, aoa: part.aoa });
+        // Baris brand di luar lingkup pengguna tidak diterapkan.
+        if (input.bolehBrand) {
+          for (const row of pp.rows) if (row.brand_id && !input.bolehBrand(row.brand_id) && !["tidak_cocok", "tidak_terbaca"].includes(row.status)) {
+            pp.ringkasan[row.status]--; pp.ringkasan.tidak_cocok++;
+            Object.assign(row, { status: "tidak_cocok", pesan: "Brand di luar lingkup Anda." });
+          }
+        }
+        previews.push(pp);
+      }
+      const p: ImportPreview = previews.length === 1 ? previews[0] : {
+        kind: previews[0].kind, jenis: previews[0].jenis, kolom: previews[0].kolom,
+        rows: previews.flatMap((x) => x.rows),
+        ringkasan: Object.fromEntries(Object.keys(previews[0].ringkasan).map((k) => [k, previews.reduce((t, x) => t + x.ringkasan[k as keyof typeof x.ringkasan], 0)])) as ImportPreview["ringkasan"],
+      };
       const tgl = p.rows.filter((r) => r.mulai).map((r) => wibParts(r.mulai!).date).sort();
       const periode = tgl.length ? { dari: tgl[0], sampai: tgl[tgl.length - 1] } : null;
       const brands = [...new Set(p.rows.map((r) => r.brand_id).filter(Boolean))] as string[];
@@ -103,10 +129,15 @@ export async function processBulk(input: BulkInput): Promise<{ files: HasilFile[
       if (!p.rows.length) Object.assign(h, { status: "ditolak", pesan: "File tidak berisi baris sesi." });
       else if (input.terapkan) {
         const url = await saveFile(f.buf, `seller-center-${input.files[f.i].name}`, input.files[f.i].type || "application/octet-stream");
-        h.hasil = await applyImport(p, url, input.files[f.i].name, input.actor, {
-          hash: f.hash, brand_id: input.brandId || (brands.length === 1 ? brands[0] : ""), platform_id: platformId,
-          jenis_file: f.jenis, minggu: h.minggu, periode_dari: periode?.dari, periode_sampai: periode?.sampai,
-        });
+        const tot = { diperbarui: 0, dibuat: 0, selisihBesar: 0, valid: 0, gagal: 0 };
+        for (let k = 0; k < previews.length; k++) {
+          const r = await applyImport(previews[k], url, input.files[f.i].name, input.actor, {
+            hash: f.hash, brand_id: input.brandId || (brands.length === 1 ? brands[0] : ""), platform_id: parts[k].platformId,
+            jenis_file: f.jenis, minggu: h.minggu, periode_dari: periode?.dari, periode_sampai: periode?.sampai,
+          });
+          for (const key of Object.keys(tot) as (keyof typeof tot)[]) tot[key] += r[key];
+        }
+        h.hasil = tot;
         // File TikTok "Semua akun tertaut" bisa berisi beberapa brand: tandai kelengkapan untuk tiap brand.
         if (!input.brandId && brands.length > 1) {
           for (const b of brands) {
