@@ -42,7 +42,8 @@ export const TABLES = {
     nama_rekening: "s", npwp: "s", foto_profil: "s", kontak_darurat: "s",
     device_id_terdaftar: "s", batas_jam_mingguan: "n",
   },
-  brands: { nama: "s", kategori: "s", mode_kepatuhan: "s", logo_url: "s", aktif: "b" },
+  // akun_marketplace: Spesifikasi bagian 5 — Shopee "User Id" / TikTok "ID Kreator" milik brand (pisahkan koma).
+  brands: { nama: "s", kategori: "s", mode_kepatuhan: "s", logo_url: "s", aktif: "b", akun_marketplace: "s" },
   platforms: { nama: "s", kode: "s", aturan_khusus: "s", aktif: "b" },
   studios: { nama: "s", alamat: "s", lat: "n", lng: "n", radius_meter: "n", aktif: "b" },
   products: { brand_id: "s", sku: "s", nama: "s", harga_min: "n", harga_max: "n", aktif: "b" },
@@ -60,6 +61,8 @@ export const TABLES = {
     baris_gagal: "n", catatan_error: "j", diimpor_oleh: "s",
     // Spesifikasi U9: sidik isi file (sha256) agar file yang sama persis tidak diimpor dua kali.
     hash_isi: "s", brand_id: "s", platform_id: "s",
+    // Spesifikasi U8: jenis file mentah, minggu (Senin), periode isi file, status diterima/ditolak, nama file.
+    jenis_file: "s", minggu: "s", periode_dari: "s", periode_sampai: "s", status_file: "s", nama_file: "s",
   },
   // Spesifikasi D1: koordinator mengunci data satu brand untuk satu minggu (Senin) → data final.
   data_locks: { brand_id: "s", minggu: "s", dikunci_oleh: "s", dikunci_at: "t", dibuka_oleh: "s", dibuka_at: "t", alasan_buka: "s" },

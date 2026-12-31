@@ -4,7 +4,9 @@ import { all } from "@/lib/db";
 import { loadLookups } from "@/lib/domain/common";
 import { IMPORT_FIELD_LABEL } from "@/lib/domain/seller-import";
 import { canSeeBrand, hasRole } from "@/lib/rbac";
-import { fmtDateTime } from "@/lib/time";
+import { addDays, fmtDateTime, mondayOf, todayWib } from "@/lib/time";
+import { FILE_INFO, JENIS_FILE_URUT } from "@/lib/domain/marketplace-files";
+import { BulkImportForm } from "./bulk-form";
 import { Card, LinkBtn, PageHeader, Table, Td } from "@/components/ui";
 import { SellerImportForm } from "./form";
 
@@ -15,35 +17,47 @@ export default async function SellerImportPage() {
   const u = await requireUser("dashboard");
   if (!hasRole(u, "super_admin", "koordinator", "manager")) redirect("/?ditolak=1");
   const L = await loadLookups();
-  const history = (await all("data_imports")).filter((h) => h.jenis.startsWith("seller_center_")).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 15);
+  const history = (await all("data_imports")).filter((h) => h.jenis.startsWith("seller_center_") || h.jenis.startsWith("laporan_") || h.status_file === "ditolak").sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20);
+  const brands = L.brands.filter((b) => b.aktif !== false && canSeeBrand(u, b.id)).map((b) => ({ id: b.id, nama: b.nama }));
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader
         title="Impor Seller Center"
-        desc="Validasi data laporan secara massal dari file export Seller Center. Sistem mencocokkan tiap baris ke sesi terjadwal (platform + brand + jam mulai) dan menampilkan hasilnya sebelum diterapkan."
+        desc="Unggah file mentah hasil unduhan Seller Center sekaligus, tanpa digabung atau diganti nama. Sistem mengenali jenis file dari kolomnya, mencocokkan sesi ke jadwal, lalu menampilkan pratinjau sebelum disimpan."
         actions={<LinkBtn href="/dashboard">← Dashboard</LinkBtn>}
       />
-      <Card title="Cara mengambil file export">
-        <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
-          <li><b>TikTok Shop:</b> Seller Center → Analytics/Data → LIVE → pilih periode → Export.</li>
-          <li><b>Shopee:</b> Seller Center → Marketing Centre → Live &amp; Video → Data Overview / Livestreams List → pilih periode → Export Data.</li>
-          <li>Menu persisnya bisa berbeda antarakun. Bila nama kolom di file tidak dikenali, tambahkan di Data Master → Pengaturan → Impor Seller Center (tanpa ubah kode).</li>
+      <Card title="Unggah file mentah">
+        <BulkImportForm brands={brands} minggu={mondayOf(addDays(todayWib(), -7))} />
+      </Card>
+      <Card title="Cara mengambil file">
+        <ul className="space-y-1.5 text-sm text-slate-700">
+          {JENIS_FILE_URUT.map((j) => (
+            <li key={j}><b>{FILE_INFO[j].label}</b> <span className="text-xs text-slate-500">({FILE_INFO[j].sesi ? "wajib, data sesi" : "laporan"})</span>: {FILE_INFO[j].cara}</li>
+          ))}
         </ul>
-        <p className="mt-2 text-xs text-slate-500">Hasil: <b>valid</b> = angka sama; <b>selisih</b> = angka file menggantikan laporan (acuan final, tercatat di log audit); <b>baru</b> = sesi belum punya laporan, laporan dibuat dari file dan langsung terverifikasi; <b>tidak cocok/ganda</b> tidak diterapkan.</p>
+        <p className="mt-2 text-xs text-slate-500">GMV final: Shopee <b>Penjualan(Pesanan Siap Dikirim)</b>, TikTok <b>GMV LIVE (Rp)</b>. Kroscek dengan foto: Shopee Penjualan(Pesanan Dibuat), TikTok GMV dari LIVE (Rp). File Video Performance List ditolak.</p>
       </Card>
-      <Card title="Unggah file">
-        <SellerImportForm
-          brands={L.brands.filter((b) => b.aktif !== false && canSeeBrand(u, b.id)).map((b) => ({ id: b.id, nama: b.nama }))}
-          platforms={L.platforms.filter((p) => p.aktif).map((p) => ({ id: p.id, nama: p.nama }))}
-          labels={IMPORT_FIELD_LABEL}
-        />
-      </Card>
+      <details className="rounded-xl border border-slate-200 bg-white p-4">
+        <summary className="cursor-pointer text-sm font-medium text-slate-700">Mode manual: satu file dengan pemetaan kolom umum</summary>
+        <p className="mt-2 text-xs text-slate-500">Untuk file export lain yang kolomnya tidak sesuai lima file di atas. Nama kolom bisa ditambahkan di Data Master → Pengaturan → Impor Seller Center.</p>
+        <div className="mt-3">
+          <SellerImportForm
+            brands={brands}
+            platforms={L.platforms.filter((p) => p.aktif).map((p) => ({ id: p.id, nama: p.nama }))}
+            labels={IMPORT_FIELD_LABEL}
+          />
+        </div>
+      </details>
       <Card title="Riwayat impor Seller Center">
-        <Table head={["Waktu", "Platform", "Baris", "Diterapkan / sama", "Tidak diterapkan", "Oleh"]} empty={!history.length}>
+        <Table head={["Waktu", "File", "Baris", "Diterapkan / sama", "Tidak diterapkan", "Oleh"]} empty={!history.length}>
           {history.map((h) => (
             <tr key={h.id}>
               <Td>{fmtDateTime(h.created_at)}</Td>
-              <Td>{h.jenis.replace("seller_center_", "")}</Td>
+              <Td className="break-all">
+                {h.jenis_file ? FILE_INFO[h.jenis_file as keyof typeof FILE_INFO]?.label ?? h.jenis_file : h.jenis.replace("seller_center_", "")}
+                {h.status_file === "ditolak" && <span className="ml-1 text-xs text-rose-700">(ditolak)</span>}
+                {h.nama_file && <div className="text-xs text-slate-500">{h.nama_file}{h.brand_id ? ` · ${L.brandName(h.brand_id)}` : ""}</div>}
+              </Td>
               <Td>{h.jumlah_baris}</Td>
               <Td className="text-emerald-700">{h.baris_berhasil}</Td>
               <Td className={h.baris_gagal ? "text-rose-700" : ""}>{h.baris_gagal}</Td>

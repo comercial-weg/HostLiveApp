@@ -6,6 +6,7 @@ import { getSettings } from "../settings";
 import { fmtTime, wibParts } from "../time";
 import { Lookups, loadLookups, sessionLabel } from "./common";
 import { REPORT_FIELDS } from "./tracker";
+import { KOLOM_SESI, type JenisFile } from "./marketplace-files";
 
 /**
  * Impor export Seller Center (Dokumen Revisi poin 11.2 jalur 2 dan 11.4).
@@ -175,9 +176,9 @@ export function parseStart(dateV: unknown, timeV?: unknown): string | null {
     if (!fromSerial(dateV)) return null;
   } else if (typeof dateV === "string" && dateV.trim()) {
     const t = dateV.trim();
-    let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T,]+(\d{1,2})[:.](\d{2}))?/.exec(t);
+    let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T,/]+(\d{1,2})[:.](\d{2}))?/.exec(t);
     if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; H = +(m[4] ?? 0); M = +(m[5] ?? 0); }
-    else if ((m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T,]+(\d{1,2})[:.](\d{2}))?/.exec(t))) {
+    else if ((m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T,/]+(\d{1,2})[:.](\d{2}))?/.exec(t))) {
       d = +m[1]; mo = +m[2]; y = +m[3]; H = +(m[4] ?? 0); M = +(m[5] ?? 0);
       // Format Indonesia D/M/Y; bila "bulan" > 12 berarti format AS M/D/Y.
       if (mo > 12 && d <= 12) [d, mo] = [mo, d];
@@ -217,10 +218,16 @@ export type ImportRow = {
   durasi_menit: number | null;
   diff: { field: string; lama: number | null; baru: number }[];
   pesan?: string;
+  /** Spesifikasi O3: GMV kolom sejenis foto OCR (Shopee "Penjualan(Pesanan Dibuat)", TikTok "GMV dari LIVE (Rp)"). */
+  gmv_kroscek?: number | null;
+  brand_id?: string;
+  /** Selisih yang akan masuk daftar cek koordinator (O2), bukan sekadar pembaruan ke angka final. */
+  perluCek?: boolean;
 };
 
 export type ImportPreview = {
   kind: "tiktok" | "shopee";
+  jenis?: JenisFile;
   kolom: { header: string; field: string | null }[];
   rows: ImportRow[];
   ringkasan: Record<MatchStatus, number>;
@@ -238,16 +245,57 @@ function readSheet(buf: Buffer, fileName: string) {
 
 const same = (a: number | null, b: number) => a !== null && Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.001);
 
-export async function previewImport(buf: Buffer, fileName: string, platformId: string, brandId: string): Promise<ImportPreview> {
+/** Judul kolom dibandingkan longgar: huruf kecil tanpa spasi dan tanda baca. */
+const loose = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Akun marketplace (Shopee "User Id" / TikTok "ID Kreator") → brand, dari Data Master brand. */
+export async function akunBrandMap() {
+  const m = new Map<string, string>();
+  for (const b of await all("brands")) {
+    if (b.deleted_at) continue;
+    for (const a of String(b.akun_marketplace ?? "").split(/[,;\n]/)) if (a.trim()) m.set(loose(a), b.id);
+  }
+  return m;
+}
+
+export type PreviewOpts = {
+  /** Jenis file sesi yang sudah dikenali (Spesifikasi bagian 5); pemetaan kolom memakai nama kolom asli. */
+  jenis?: "shopee_live_list" | "tiktok_live_analysis";
+  barisJudul?: number;
+  aoa?: unknown[][];
+};
+
+/**
+ * brandId kosong = brand diambil dari kolom akun tiap baris (User Id / ID Kreator).
+ * Baris yang akunnya dipasangkan ke brand lain memakai brand pasangannya.
+ */
+export async function previewImport(buf: Buffer, fileName: string, platformId: string, brandId: string, opts: PreviewOpts = {}): Promise<ImportPreview> {
   const L = await loadLookups();
   const kind = platformKind(L, platformId);
-  const mapping = await mappingFor(kind);
+  const base = await mappingFor(kind);
+  // Mode file dikenali: kolom inti (waktu, durasi, GMV final, pesanan, penonton) hanya dari nama kolom asli
+  // supaya kolom mirip (mis. "GMV dari LIVE (Rp)") tidak ikut terbaca sebagai GMV final (L6).
+  const sesi = opts.jenis ? KOLOM_SESI[opts.jenis] : null;
+  // Kolom asli file didahulukan; alias umum yang bentrok (mis. "penonton" = penonton unik) dibuang.
+  const asli = sesi ? new Set(Object.values(sesi).flat().map((x) => loose(x))) : null;
+  const mapping: Record<string, string[]> = sesi
+    ? {
+        ...sesi,
+        ...Object.fromEntries(
+          Object.entries(base)
+            .filter(([f]) => !(f in sesi) && f !== "tanggal" && f !== "jam_mulai")
+            .map(([f, al]) => [f, al.filter((x) => !asli!.has(loose(x)))]),
+        ),
+      }
+    : base;
   const settings = await getSettings();
   const tol = Number(settings.impor_toleransi_menit) || 30;
-  const aoa = readSheet(buf, fileName);
+  const aoa = opts.aoa ?? readSheet(buf, fileName);
   const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
-  const fieldOf = (h: string) => Object.entries(mapping).find(([, aliases]) => aliases.includes(h))?.[0] ?? null;
-  const hi = aoa.slice(0, 10).findIndex((r) => r.map(norm).some((h) => { const f = fieldOf(h); return f === "waktu_mulai" || f === "tanggal"; }));
+  const looseMap = new Map<string, string>();
+  for (const [f, aliases] of Object.entries(mapping)) for (const a of aliases) if (!looseMap.has(loose(a))) looseMap.set(loose(a), f);
+  const fieldOf = (h: string) => (h ? looseMap.get(loose(h)) ?? null : null);
+  const hi = opts.barisJudul ?? aoa.slice(0, 10).findIndex((r) => r.map(norm).some((h) => { const f = fieldOf(h); return f === "waktu_mulai" || f === "tanggal"; }));
   if (hi < 0) {
     // Spesifikasi U3: file salah jenis ditolak dengan pesan jelas.
     const top = aoa.slice(0, 10).flatMap((row) => row.map(norm)).filter(Boolean);
@@ -260,9 +308,14 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
   const kolom = header.map((h) => ({ header: h, field: h ? fieldOf(h) : null })).filter((k) => k.header);
   const col = (field: string) => header.findIndex((h) => fieldOf(h) === field);
   const cStart = col("waktu_mulai"), cDate = col("tanggal"), cTime = col("jam_mulai"), cDur = col("durasi");
+  const cKros = col("gmv_kroscek"), cAkun = col("akun");
 
-  const [sessions, reports, locked] = await Promise.all([all("live_sessions", { fresh: true }), all("live_reports", { fresh: true }), loadLocks()]);
-  const cands = sessions.filter((s) => s.brand_id === brandId && s.platform_id === platformId && s.status !== "batal" && s.status !== "kosong");
+  const [sessions, reports, locked, akunMap] = await Promise.all([all("live_sessions", { fresh: true }), all("live_reports", { fresh: true }), loadLocks(), akunBrandMap()]);
+  const cands = sessions.filter((s) => s.platform_id === platformId && s.status !== "batal" && s.status !== "kosong");
+  const brandOfRow = (r: unknown[]) => {
+    const akun = cAkun >= 0 ? loose(r[cAkun]) : "";
+    return (akun && akunMap.get(akun)) || brandId || null;
+  };
   const repBySession = new Map(reports.map((r) => [r.session_id, r]));
   const used = new Map<string, number>();
   const rows: ImportRow[] = [];
@@ -276,7 +329,9 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
     const m = startOf(r);
     if (!m) return;
     const t = new Date(m).getTime();
+    const b = brandOfRow(r);
     for (const s of cands) {
+      if (s.brand_id !== b) continue;
       const d = Math.abs(new Date(s.mulai_at).getTime() - t) / 60_000;
       if (d <= tol) pairs.push({ i, s, d });
     }
@@ -302,52 +357,79 @@ export async function previewImport(buf: Buffer, fileName: string, platformId: s
       if (n !== null) values[f] = n;
     });
     const durasi = cDur >= 0 ? parseMinutes(r[cDur]) : null;
+    const gmv_kroscek = cKros >= 0 ? parseNumber(r[cKros]) : undefined;
+    const rb = brandOfRow(r);
+    if (!mulai && !Object.keys(values).length) return; // baris kosong/judul tambahan
     if (!mulai) {
       rows.push({ baris, status: "tidak_terbaca", mulai: null, values, durasi_menit: durasi, diff: [], pesan: "Waktu mulai tidak terbaca." });
       return;
     }
+    if (!rb) {
+      const akun = cAkun >= 0 ? String(r[cAkun] ?? "").trim() : "";
+      rows.push({ baris, status: "tidak_cocok", mulai, values, durasi_menit: durasi, diff: [], gmv_kroscek, pesan: akun ? `Akun ${akun} belum dipasangkan ke brand. Isi "ID akun marketplace" di Data Master → Brand, atau pilih brand saat mengunggah.` : "Brand tidak diketahui. Pilih brand saat mengunggah." });
+      return;
+    }
     const t = new Date(mulai).getTime();
     const terdekat = cands
+      .filter((s) => s.brand_id === rb)
       .map((s) => ({ s, d: Math.abs(new Date(s.mulai_at).getTime() - t) / 60_000 }))
       .filter((x) => x.d <= tol)
       .sort((a, b) => a.d - b.d)[0];
     const dapat = pilih.get(i);
     const best = dapat ? { s: dapat } : terdekat;
     if (!best) {
-      rows.push({ baris, status: "tidak_cocok", mulai, values, durasi_menit: durasi, diff: [], pesan: `Tidak ada sesi ${L.brandName(brandId)} ${L.platformName(platformId)} dalam ±${tol} menit dari ${fmtTime(mulai)} ${wibParts(mulai).date}.` });
+      rows.push({ baris, status: "tidak_cocok", mulai, values, durasi_menit: durasi, diff: [], gmv_kroscek, brand_id: rb, pesan: `Tidak ada sesi ${L.brandName(rb)} ${L.platformName(platformId)} dalam ±${tol} menit dari ${fmtTime(mulai)} ${wibParts(mulai).date}.` });
       return;
     }
     const s = best.s;
     const sesi = sessionLabel(s, L);
     if (!dapat || used.has(s.id)) {
-      rows.push({ baris, status: "ganda", mulai, session_id: s.id, sesi, values, durasi_menit: durasi, diff: [], pesan: `Sesi yang sama sudah dipakai baris ${used.get(s.id) ?? "lain di file ini"}.` });
+      rows.push({ baris, status: "ganda", mulai, session_id: s.id, sesi, values, durasi_menit: durasi, diff: [], gmv_kroscek, brand_id: rb, pesan: `Sesi yang sama sudah dipakai baris ${used.get(s.id) ?? "lain di file ini"}.` });
       return;
     }
     used.set(s.id, baris);
     // Spesifikasi D1: unggah ulang hanya sebelum koordinator mengunci minggu itu.
     if (locked.has(lockKey(s.brand_id, s.tanggal))) {
-      rows.push({ baris, status: "terkunci", mulai, session_id: s.id, sesi, values, durasi_menit: durasi, diff: [], pesan: "Minggu ini sudah dikunci (data final). Buka kunci dulu untuk mengunggah ulang." });
+      rows.push({ baris, status: "terkunci", mulai, session_id: s.id, sesi, values, durasi_menit: durasi, diff: [], gmv_kroscek, brand_id: rb, pesan: "Minggu ini sudah dikunci (data final). Buka kunci dulu untuk mengunggah ulang." });
       return;
     }
     const rep = repBySession.get(s.id);
     const hasNumbers = rep && REPORT_FIELDS.some((f) => rep[f.key as keyof typeof rep] !== null && rep[f.key as keyof typeof rep] !== undefined);
     if (!rep || !hasNumbers) {
-      rows.push({ baris, status: "baru", mulai, session_id: s.id, sesi, report_id: rep?.id, values, durasi_menit: durasi, diff: [] });
+      rows.push({ baris, status: "baru", mulai, session_id: s.id, sesi, report_id: rep?.id, values, durasi_menit: durasi, diff: [], gmv_kroscek, brand_id: rb });
       return;
     }
     const diff = Object.entries(values)
       .map(([field, baru]) => ({ field, lama: (rep[field as keyof typeof rep] as number | null) ?? null, baru }))
       .filter((d) => !same(d.lama, d.baru));
-    rows.push({ baris, status: diff.length ? "selisih" : "valid", mulai, session_id: s.id, sesi, report_id: rep.id, values, durasi_menit: durasi, diff });
+    const row: ImportRow = { baris, status: diff.length ? "selisih" : "valid", mulai, session_id: s.id, sesi, report_id: rep.id, values, durasi_menit: durasi, diff, gmv_kroscek, brand_id: rb };
+    row.perluCek = diff.length > 0 && rep.sumber !== "seller_center" && bedaKroscek(row, rep.gmv ?? null).length > 0;
+    rows.push(row);
   });
 
   const ringkasan = { valid: 0, selisih: 0, baru: 0, tidak_cocok: 0, ganda: 0, tidak_terbaca: 0, terkunci: 0 } as Record<MatchStatus, number>;
   for (const r of rows) ringkasan[r.status]++;
-  return { kind, kolom, rows, ringkasan };
+  return { kind, jenis: opts.jenis, kolom, rows, ringkasan };
+}
+
+/**
+ * Spesifikasi O2/O3: apakah angka host/OCR berbeda dari file. Bila file punya kolom kroscek
+ * (mode file dikenali), hanya GMV yang dikroscek, memakai kolom sejenis foto OCR; angka lain
+ * (mis. pesanan "Siap Dikirim" vs foto "Pesanan Dibuat") memang beda definisi.
+ */
+export function bedaKroscek(r: Pick<ImportRow, "diff" | "gmv_kroscek">, lamaGmv?: number | null) {
+  if (r.gmv_kroscek !== undefined) {
+    if (r.gmv_kroscek === null || lamaGmv === null || lamaGmv === undefined) return [];
+    const b = r.gmv_kroscek;
+    return Math.abs(b - lamaGmv) > Math.max(1, Math.abs(b) * TOLERANSI_KROSCEK) ? [{ field: "gmv", lama: lamaGmv, baru: b }] : [];
+  }
+  return r.diff.filter((d) => d.lama !== null && Math.abs(d.baru - d.lama) > Math.max(1, Math.abs(d.baru) * TOLERANSI_KROSCEK));
 }
 
 /** Menerapkan hasil pratinjau: selisih diperbarui (acuan final file), baru dibuat. */
-export async function applyImport(preview: ImportPreview, fileUrl: string, fileName: string, actor: Actor, meta: { hash?: string; brand_id?: string; platform_id?: string } = {}) {
+export type ImportMeta = { hash?: string; brand_id?: string; platform_id?: string; jenis_file?: string; minggu?: string; periode_dari?: string; periode_sampai?: string };
+
+export async function applyImport(preview: ImportPreview, fileUrl: string, fileName: string, actor: Actor, meta: ImportMeta = {}) {
   const sessions = new Map((await all("live_sessions", { fresh: true })).map((s) => [s.id, s]));
   const reports = new Map((await all("live_reports", { fresh: true })).map((x) => [x.id, x]));
   let diperbarui = 0, dibuat = 0, selisihBesar = 0;
@@ -370,7 +452,8 @@ export async function applyImport(preview: ImportPreview, fileUrl: string, fileN
       const ket = r.diff.map((d) => `${d.field} ${d.lama ?? "-"}→${d.baru}`).join(", ");
       // O2/O5: angka final dari file. Selisih di atas toleransi 1% (angka TikTok dibulatkan) dicek koordinator.
       // Isian yang sebelumnya kosong hanya dilengkapi, bukan selisih.
-      const beda = r.diff.filter((d) => d.lama !== null && Math.abs(d.baru - d.lama) > Math.max(1, Math.abs(d.baru) * TOLERANSI_KROSCEK));
+      const lamaGmv = (reports.get(r.report_id)?.gmv as number | null | undefined) ?? null;
+      const beda = bedaKroscek(r, lamaGmv);
       // Unggah ulang file yang lebih baru (angka sebelumnya juga dari file) bukan selisih OCR/host:
       // angka diperbarui; selisih lama yang belum dicek tetap menunggu dengan angka host/OCR aslinya.
       const lamaRep = reports.get(r.report_id);
@@ -405,6 +488,8 @@ export async function applyImport(preview: ImportPreview, fileUrl: string, fileN
     catatan_error: { ringkasan: preview.ringkasan, diperbarui, dibuat, selisihBesar, gagal: gagal.slice(0, 50).map((g) => ({ baris: g.baris, pesan: g.pesan, mulai: g.mulai ?? "", status: g.status })) },
     diimpor_oleh: actor?.id ?? "",
     hash_isi: meta.hash ?? "", brand_id: meta.brand_id ?? "", platform_id: meta.platform_id ?? "",
+    jenis_file: meta.jenis_file ?? "", minggu: meta.minggu ?? "", periode_dari: meta.periode_dari ?? "", periode_sampai: meta.periode_sampai ?? "",
+    status_file: "diterima", nama_file: fileName,
   }, actor);
   return { diperbarui, dibuat, selisihBesar, valid: preview.ringkasan.valid, gagal: gagal.length };
 }

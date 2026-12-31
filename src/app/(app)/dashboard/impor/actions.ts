@@ -8,7 +8,8 @@ import { applyImport, previewImport, type ImportPreview } from "@/lib/domain/sel
 import { saveFile } from "@/lib/storage";
 import { createHash } from "node:crypto";
 import { all } from "@/lib/db";
-import { fmtDateTime } from "@/lib/time";
+import { addDays, fmtDateTime, mondayOf, todayWib } from "@/lib/time";
+import { processBulk, type HasilFile } from "@/lib/domain/bulk-import";
 
 export type SellerImportState = { ok: boolean; error?: string; message?: string; preview?: ImportPreview; applied?: boolean } | null;
 
@@ -56,4 +57,37 @@ async function run(fd: FormData): Promise<SellerImportState> {
     preview,
     message: `Diterapkan: ${r.diperbarui} laporan diperbarui ke angka file, ${r.dibuat} laporan dibuat dari file, ${r.valid} sudah sama.${r.selisihBesar ? ` ${r.selisihBesar} sesi selisih di atas 1% perlu dicek di Status data.` : ""}${r.gagal ? ` ${r.gagal} baris tidak diterapkan (tidak cocok/ganda/tidak terbaca/minggu dikunci).` : ""}`,
   };
+}
+
+// ── Spesifikasi U2–U9: unggah beberapa file mentah sekaligus ─────────────────────────────
+
+export type BulkImportState = { ok: boolean; error?: string; message?: string; files?: HasilFile[]; applied?: boolean } | null;
+
+export async function bulkImportAction(_p: BulkImportState, fd: FormData): Promise<BulkImportState> {
+  try {
+    const u = await requireUser("dashboard");
+    if (!hasRole(u, "super_admin", "koordinator", "manager")) return { ok: false, error: "Hanya Super Admin, Koordinator, atau Manager yang bisa mengimpor." };
+    const brandId = str(fd, "brand_id");
+    if (brandId && !canSeeBrand(u, brandId)) return { ok: false, error: "Brand ini di luar lingkup Anda." };
+    const list = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+    if (!list.length) return { ok: false, error: "Pilih satu atau beberapa file mentah dari Seller Center." };
+    if (list.length > 10) return { ok: false, error: "Maksimal 10 file sekali unggah." };
+    const files = await Promise.all(list.map(async (f) => ({ name: f.name, type: f.type, buf: Buffer.from(await f.arrayBuffer()) })));
+    const terapkan = str(fd, "mode") === "terapkan";
+    const r = await processBulk({ files, brandId, minggu: str(fd, "minggu") || mondayOf(addDays(todayWib(), -7)), terapkan, actor: await actorOf(u), bolehBrand: (b) => canSeeBrand(u, b) });
+    if (!terapkan) return { ok: true, files: r.files };
+    revalidatePath("/dashboard", "layout");
+    revalidatePath("/leaderboard");
+    revalidatePath("/tracker");
+    const diterima = r.files.filter((f) => f.status === "diterima");
+    const sesi = diterima.reduce((t, f) => t + (f.hasil ? f.hasil.diperbarui + f.hasil.dibuat + f.hasil.valid : 0), 0);
+    const cek = diterima.reduce((t, f) => t + (f.hasil?.selisihBesar ?? 0), 0);
+    return {
+      ok: true, applied: true, files: r.files,
+      message: `${diterima.length} file diterima, ${sesi} sesi diperbarui/terverifikasi.${cek ? ` ${cek} sesi selisih perlu dicek di Status data.` : ""}`,
+    };
+  } catch (e) {
+    if (isQuotaError(e)) return { ok: false, error: PESAN_SIBUK };
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
