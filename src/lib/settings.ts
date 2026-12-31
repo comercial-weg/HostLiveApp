@@ -52,7 +52,7 @@ export const DEFAULT_SETTINGS = {
   hari_publikasi_jadwal: { nilai: "0", ket: "Hari publikasi jadwal (0=Minggu, 6=Sabtu)" },
   bayar_wajib_final: { nilai: "tidak", ket: "ya = fee dan lembur hanya dihitung dari sesi yang datanya sudah final (minggunya dikunci Koordinator di Status data). tidak = cukup absensi dan laporan terverifikasi" },
   roas_item_tambahan: { nilai: "[]", ket: "Item biaya tambahan di halaman ROAS (diatur Koordinator/Admin di halaman ROAS → Biaya)" },
-  gaji_boleh_lihat: { nilai: "", ket: "Selain Finance, HR, dan Super Admin: email atau no. WA pengguna yang boleh melihat gaji per orang (pisahkan dengan koma)" },
+  gaji_boleh_lihat: { nilai: "", ket: "Selain Finance, HR, Super Admin, dan Koordinator: email atau no. WA pengguna yang boleh melihat gaji per orang (pisahkan dengan koma)" },
 } as const;
 
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;

@@ -58,7 +58,8 @@ export function parseItemTambahan(v: string): ItemTambahan[] {
 
 /** Kerahasiaan gaji (bagian 6): Finance, HR, Super Admin, dan pengguna yang diberi izin di Pengaturan. */
 export function canSeeGaji(u: SessionUser, settings: Record<string, string>, user?: Pick<Row<"users">, "email" | "no_wa">) {
-  if (hasRole(u, "super_admin", "finance", "hr")) return true;
+  // Jawaban Rafly 31 Des (no. 10): Finance, HR, Super Admin, dan koordinator host live boleh melihat gaji per orang.
+  if (hasRole(u, "super_admin", "finance", "hr", "koordinator")) return true;
   const izin = (settings.gaji_boleh_lihat || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
   if (!izin.length || !user) return false;
   return izin.includes((user.email || "").toLowerCase()) || izin.includes((user.no_wa || "").replace(/\D/g, ""));
@@ -181,6 +182,7 @@ export async function computeRoas(u: SessionUser, f: RoasFilter, me?: Pick<Row<"
     h.biaya[kode] = (h.biaya[kode] ?? 0) + v;
   };
   // GMV per host (Spesifikasi H3): sesi multi-host dibagi sesuai porsi jam di jadwal, lalu jam absen, lalu rata.
+  let nBagiRata = 0;
   const logsAll = new Map<string, Row<"attendance_logs">[]>();
   for (const l of ctx.logs) logsAll.set(l.assignment_id, [...(logsAll.get(l.assignment_id) ?? []), l]);
   for (const s of sessions) {
@@ -190,6 +192,7 @@ export async function computeRoas(u: SessionUser, f: RoasFilter, me?: Pick<Row<"
     const porsi = hosts.map((a) => a.porsi_jam ?? 0);
     const absen = hosts.map((a) => menitHadir(logsAll.get(a.id) ?? []) ?? 0);
     const basis = porsi.some((v) => v > 0) ? porsi : absen.some((v) => v > 0) ? absen : hosts.map(() => 1);
+    if (hosts.length > 1 && basis.every((v) => v === 1) && !porsi.some((v) => v > 0) && !absen.some((v) => v > 0)) nBagiRata++;
     const tot = basis.reduce((t, v) => t + v, 0) || 1;
     hosts.forEach((a, i) => (host(a.user_id).gmv += (g * basis[i]) / tot));
   }
@@ -363,6 +366,7 @@ export async function computeRoas(u: SessionUser, f: RoasFilter, me?: Pick<Row<"
     it.rincian = "Disembunyikan: hanya satu karyawan di cakupan ini, nominalnya sama dengan gaji orang itu";
     catatan.push("Gaji tidak ditampilkan karena cakupan filter hanya berisi satu karyawan. Perluas filter untuk melihat total gaji.");
   }
+  if (nBagiRata) catatan.push(`${nBagiRata} sesi multi-host tanpa porsi jam dan tanpa absen: GMV per host dibagi rata sementara. Isi porsi jam di Jadwal.`);
   const res: RoasResult = { filter: f, gmv, sesi: sessions.length, sesiTerverifikasi: verified, diskon, items, catatan };
   // Bagian 6: nominal gaji per orang dan ROAS per host (gaji bisa dihitung balik) hanya untuk yang berhak.
   if (canSeeGaji(u, ctx.settings, me)) {

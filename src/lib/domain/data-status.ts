@@ -51,11 +51,18 @@ export type SesiData = {
   label: string;
   r?: Row<"live_reports">;
   status: StatusData | null;
+  /** Sesi multi-host tanpa porsi jam dan tanpa absen → penjualan dibagi rata sementara (perlu dicek). */
+  bagiRata: boolean;
 };
 
 /** Ringkasan satu brand satu minggu untuk halaman Status data. */
 export async function weekData(brandId: string, monday: string) {
-  const [sessions, reports, locks, imports, L] = await Promise.all([all("live_sessions"), all("live_reports"), all("data_locks", { fresh: true }), all("data_imports"), loadLookups()]);
+  const [sessions, reports, locks, imports, L, asgs, logs] = await Promise.all([all("live_sessions"), all("live_reports"), all("data_locks", { fresh: true }), all("data_imports"), loadLookups(), all("session_assignments"), all("attendance_logs")]);
+  const adaAbsen = new Set(logs.filter((l) => l.jenis === "masuk" && l.waktu_server && l.aktif !== false).map((l) => l.assignment_id));
+  const bagiRataOf = (sid: string) => {
+    const hs = asgs.filter((a) => a.session_id === sid && a.peran !== "op" && !a.deleted_at && !["diganti", "batal", "dibatalkan"].includes(a.status));
+    return hs.length > 1 && !hs.some((a) => (a.porsi_jam ?? 0) > 0) && !hs.some((a) => adaAbsen.has(a.id));
+  };
   const locked = activeLocks(locks);
   const sunday = addDays(monday, 6);
   const now = nowIso();
@@ -65,7 +72,7 @@ export async function weekData(brandId: string, monday: string) {
     .sort((a, b) => a.mulai_at.localeCompare(b.mulai_at))
     .map((s) => {
       const r = repBy.get(s.id);
-      return { s, label: sessionLabel(s, L), r, status: statusData(r, s, locked) };
+      return { s, label: sessionLabel(s, L), r, status: statusData(r, s, locked), bagiRata: bagiRataOf(s.id) };
     });
   // O4: baris file yang tidak menemukan sesi (hanya ada di file).
   const hanyaFile = imports

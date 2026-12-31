@@ -133,7 +133,7 @@ export function navFor(u: SessionUser, unread = 0): { group: string; items: NavI
         hr && { href: "/hr/tier", label: "Tier & Tarif", icon: "tier" },
         hr && { href: "/hr/kehadiran", label: "Kehadiran & Izin", icon: "kehadiran" },
         hr && { href: "/hr/riwayat", label: "Riwayat Perubahan", icon: "riwayat" },
-        hasRole(u, "super_admin", "finance", "hr") && { href: "/hr/gaji", label: "Gaji Karyawan", icon: "gaji" },
+        hasRole(u, "super_admin", "finance", "hr", "koordinator") && { href: "/hr/gaji", label: "Gaji Karyawan", icon: "gaji" },
       ],
     },
     {
