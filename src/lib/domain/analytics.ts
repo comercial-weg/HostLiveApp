@@ -353,6 +353,8 @@ export type PersonStats = {
   sesi_terverifikasi: number;
   /** H3: jumlah sesi multi-host yang penjualannya dibagi sesuai jam (angka estimasi). */
   sesi_estimasi: number;
+  /** Bagian dari sesi_estimasi yang dibagi rata karena tanpa porsi jam dan tanpa absen (perlu dicek). */
+  sesi_bagi_rata: number;
   jam_live: number;
   views: number;
   penonton_unik: number;
@@ -442,7 +444,7 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
       p = {
         user_id: uid, nama: raw.L.userName(uid), peran,
         sesi: 0, menit_terjadwal: 0, menit_aktual: 0, jam_per_brand: {}, per_platform: {}, jam_per_waktu: { pagi: 0, siang: 0, malam: 0, tengah_malam: 0 },
-        sesi_terverifikasi: 0, sesi_estimasi: 0, jam_live: 0, views: 0, penonton_unik: 0, peak_rata: null, avg_concurrent_rata: null,
+        sesi_terverifikasi: 0, sesi_estimasi: 0, sesi_bagi_rata: 0, jam_live: 0, views: 0, penonton_unik: 0, peak_rata: null, avg_concurrent_rata: null,
         gmv: 0, pesanan: 0, pembeli: 0, items: 0, komentar: 0, follower: 0,
         gmv_jam: null, pesanan_jam: null, penonton_jam: null, gpm: null, konversi: null, aov: null, daya_tahan: null, komentar_per_1000: null, follower_per_1000: null,
         idx_gmv_jam: null, idx_gpm: null, idx_konversi: null,
@@ -480,6 +482,10 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
     const m = logs.find((l) => l.jenis === "masuk"), pl = logs.find((l) => l.jenis === "pulang");
     return m?.waktu_server && pl?.waktu_server ? Math.max(0, (new Date(pl.waktu_server).getTime() - new Date(m.waktu_server).getTime()) / 60_000) : 0;
   };
+  const bagiRata = (x: SessionRow) => {
+    const hs = x.asg.filter((h) => h.peran !== "op");
+    return hs.length > 1 && !hs.some((h) => nz(h.porsi_jam) > 0) && !hs.some((h) => menitAbsen(h.id) > 0);
+  };
   const hostShare = (x: SessionRow, a: Row<"session_assignments">) => {
     const hs = x.asg.filter((h) => h.peran !== "op");
     if (hs.length <= 1) return 1;
@@ -487,6 +493,7 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
     if (porsi.some((v) => v > 0)) return porsi.reduce((t, v) => t + v, 0) ? nz(a.porsi_jam) / porsi.reduce((t, v) => t + v, 0) : 1 / hs.length;
     const absen = hs.map((h) => menitAbsen(h.id));
     const tot = absen.reduce((t, v) => t + v, 0);
+    // Tanpa porsi dan tanpa absen: dibagi rata sementara, ditandai untuk dicek koordinator (jawaban Rafly no. 16).
     return tot ? menitAbsen(a.id) / tot : 1 / hs.length;
   };
 
@@ -544,6 +551,7 @@ export function personStats(raw: Raw, rows: SessionRow[], f: Pick<Filters, "from
         const r = x.r;
         p.sesi_terverifikasi++;
         if (sh < 1) p.sesi_estimasi++;
+        if (sh < 1 && bagiRata(x)) p.sesi_bagi_rata++;
         p.jam_live += x.m.jam * sh;
         const pp = (p.per_platform[x.s.platform_id] ??= { gmv: 0, jam: 0, views: 0, pesanan: 0 });
         pp.gmv += nz(r.gmv) * sh;
@@ -833,6 +841,8 @@ export type LeaderRow = {
   sesi: number;
   /** H3: jumlah sesi multi-host yang angkanya estimasi (dibagi sesuai jam). */
   estimasi?: number;
+  /** Dari sesi estimasi, yang dibagi rata sementara (tanpa porsi jam/absen) dan perlu dicek koordinator. */
+  bagiRata?: number;
   /** Rincian kinerja & kedisiplinan (poin 12), dari personStats yang sama dengan dashboard. */
   info?: LeaderInfo;
 };
@@ -993,7 +1003,7 @@ export async function leaderboard(
       for (const k of [...LEADER_INDEKS, ...Object.keys(persen)] as string[]) if (nilai[k] === null) komponen[k] = null;
       const bobotHost = [...LEADER_INDEKS, ...Object.keys(persen)].reduce((a, k) => a + (nilai[k] === null ? 0 : wh[k] || 0), 0);
       const total = Object.entries(komponen).reduce((a, [, v]) => a + nz(v), 0);
-      host.push({ user_id: p.user_id, nama: p.nama, peran: "host", skor: bobotHost ? (total / bobotHost) * 100 : 0, peringkat: 0, memenuhi: p.jam_live >= minJam, komponen, nilai, badges: [], jam_live: p.jam_live, sesi: p.sesi, estimasi: p.sesi_estimasi, info: leaderInfo(p) });
+      host.push({ user_id: p.user_id, nama: p.nama, peran: "host", skor: bobotHost ? (total / bobotHost) * 100 : 0, peringkat: 0, memenuhi: p.jam_live >= minJam, komponen, nilai, badges: [], jam_live: p.jam_live, sesi: p.sesi, estimasi: p.sesi_estimasi, bagiRata: p.sesi_bagi_rata, info: leaderInfo(p) });
     } else {
       const comp = {
         laporan_tepat: p.laporan_diisi ? (p.laporan_tepat / p.laporan_diisi) * 100 : null,

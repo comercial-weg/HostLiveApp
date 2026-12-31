@@ -68,7 +68,7 @@ function Board({ title, peran, rows, comps, detail, me, minNote, weights }: { ti
         {rows.map((r) => (
           <li key={r.user_id} className={cx("rounded-xl border border-slate-200 p-3", r.user_id === me && "bg-soft", !r.memenuhi && "opacity-70")}>
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-semibold">{r.peringkat ? `${r.peringkat}. ` : ""}{r.nama}{r.user_id === me ? " (Anda)" : ""}</span>{r.estimasi ? <span className="ml-1 text-[11px] text-amber-700" title="Sesi multi-host: penjualan dibagi sesuai jam tiap host">· {r.estimasi} sesi estimasi</span> : null}
+              <span className="font-semibold">{r.peringkat ? `${r.peringkat}. ` : ""}{r.nama}{r.user_id === me ? " (Anda)" : ""}</span>{r.estimasi ? <span className="ml-1 text-[11px] text-amber-700" title="Sesi multi-host: penjualan dibagi sesuai jam tiap host">· {r.estimasi} sesi estimasi</span> : null}{r.bagiRata ? <span className="ml-1 text-[11px] text-red-700" title="Tanpa porsi jam dan tanpa absen: dibagi rata sementara. Isi porsi jam di jadwal.">· {r.bagiRata} dibagi rata, perlu dicek</span> : null}
               <span className="text-lg font-semibold tabular-nums">{num(r.skor, 1)}</span>
             </div>
             <div className="mt-1 text-xs text-slate-600">
@@ -91,7 +91,7 @@ function Board({ title, peran, rows, comps, detail, me, minNote, weights }: { ti
           {rows.map((r) => (
             <tr key={r.user_id} className={cx(!r.memenuhi && "text-slate-400", r.user_id === me && "bg-soft")}>
               <Td className="font-semibold">{r.peringkat || "-"}</Td>
-              <Td>{r.nama}{r.user_id === me ? " (Anda)" : ""}{r.estimasi ? <div className="text-[11px] text-amber-700" title="Sesi multi-host: penjualan dibagi sesuai jam tiap host">{r.estimasi} sesi estimasi</div> : null}</Td>
+              <Td>{r.nama}{r.user_id === me ? " (Anda)" : ""}{r.estimasi ? <div className="text-[11px] text-amber-700" title="Sesi multi-host: penjualan dibagi sesuai jam tiap host">{r.estimasi} sesi estimasi</div> : null}{r.bagiRata ? <div className="text-[11px] text-red-700" title="Tanpa porsi jam dan tanpa absen: dibagi rata sementara. Isi porsi jam di jadwal.">{r.bagiRata} dibagi rata, perlu dicek</div> : null}</Td>
               <Td className="tabular-nums font-semibold">{num(r.skor, 1)}</Td>
               {detail && shownComps.map((k) => <Td key={k} className="tabular-nums"><Poin r={r} k={k} peran={peran} /></Td>)}
               <Td className="tabular-nums text-xs">{num(r.jam_live, 1)} / {num(r.info?.jam_hadir ?? 0, 1)} jam</Td>

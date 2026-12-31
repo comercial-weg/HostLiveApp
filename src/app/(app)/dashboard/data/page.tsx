@@ -25,6 +25,7 @@ export default async function StatusDataPage({ searchParams }: { searchParams: P
   const w = await weekData(brand.id, minggu);
   const kunci = canLockData(u);
   const cek = w.rows.filter((x) => x.status === "selisih" || x.status === "sementara" || x.status === null);
+  const rata = w.rows.filter((x) => x.bagiRata);
   const q = (m: string) => `/dashboard/data?brand=${brand.id}&minggu=${m}`;
   return (
     <div className="space-y-4">
@@ -119,6 +120,20 @@ export default async function StatusDataPage({ searchParams }: { searchParams: P
           ))}
         </Table>
       </Card>
+
+      {rata.length > 0 && (
+        <Card title={`Sesi multi-host dibagi rata (${rata.length})`}>
+          <p className="mb-2 text-xs text-slate-500">Tanpa porsi jam di jadwal dan tanpa absen, penjualan dibagi rata sementara antar host. Isi porsi jam di detail slot Jadwal agar pembagian sesuai jam masing-masing. Tidak menghalangi kunci.</p>
+          <Table head={["Sesi", ""]}>
+            {rata.map((x) => (
+              <tr key={x.s.id}>
+                <Td>{x.label}</Td>
+                <Td><Link prefetch={false} className="text-link hover:underline" href={`/jadwal?brand=${brand.id}&minggu=${minggu}`}>Isi porsi jam</Link></Td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
 
       <Card title={`Semua sesi (${w.rows.length})`}>
         <Table head={["Sesi", "Status data", "GMV", "Sumber"]} empty={!w.rows.length}>
